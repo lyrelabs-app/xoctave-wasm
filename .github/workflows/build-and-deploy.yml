@@ -9,6 +9,12 @@ on:
       octave_channel:
         description: 'emscripten-forge channel URL'
         default: 'https://prefix.dev/emscripten-forge/6x'
+      build_from_source:
+        description: 'Compile GNU Octave from source with FFTW3 & all C++ libraries (1 or 0)'
+        default: '1'
+      include_forge_packages:
+        description: 'Bundle all available octave-* Forge packages from channel (1 or 0)'
+        default: '1'
       extra_packages:
         description: 'Optional extra emscripten-forge packages (space-separated)'
         default: ''
@@ -34,24 +40,30 @@ jobs:
         with:
           node-version: '22'
 
-      - name: Cache host JupyterLite builder environment
+      - name: Cache host builder & rattler-build tools
         uses: actions/cache@v4
         with:
           path: |
             build-work/bin
             build-work/envs/xeus-lite-host
-          key: xoctave-host-v1-${{ runner.os }}-${{ hashFiles('scripts/build.sh') }}
+            build-work/envs/rattler-tools
+            build-work/local-wasm-channel
+          key: xoctave-tools-v2-${{ runner.os }}-${{ hashFiles('scripts/build.sh', 'scripts/build-from-source.sh', 'scripts/patch-octave-recipe.py') }}
 
-      - name: Unit test asset packer
+      - name: Unit test build and asset scripts
         run: python3 -m unittest discover -s tests -p "test_*.py" -v
 
-      - name: Build xoctave-wasm & GitHub Pages site
+      - name: Build feature-complete xoctave-wasm & GitHub Pages site
         env:
           OCTAVE_CHANNEL: ${{ github.event.inputs.octave_channel || 'https://prefix.dev/emscripten-forge/6x' }}
+          BUILD_FROM_SOURCE: ${{ github.event.inputs.build_from_source || '1' }}
+          INCLUDE_FORGE_PACKAGES: ${{ github.event.inputs.include_forge_packages || '1' }}
           EXTRA_PACKAGES: ${{ github.event.inputs.extra_packages || '' }}
         run: bash scripts/build.sh
 
       - name: Stage 1 Verification — Live GNU Octave WASM in Node.js
+        env:
+          BUILD_FROM_SOURCE: ${{ github.event.inputs.build_from_source || '1' }}
         run: node scripts/verify-node.mjs build-work/envs/xeus-octave
 
       - name: Install Playwright Chromium

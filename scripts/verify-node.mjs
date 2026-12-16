@@ -1,5 +1,7 @@
 // scripts/verify-node.mjs
-// Stage 1 verification: runs emscripten-wasm32 octave-cli directly in Node.js.
+// Stage 1 verification: runs emscripten-wasm32 octave-cli directly in Node.js
+// to verify linear algebra, eigenvalues, SVD, sparse SuiteSparse/ARPACK,
+// native FFTW3 (when compiled in), ODE45, PCRE2, and multi-file .m execution.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { existsSync, realpathSync } from 'node:fs';
@@ -18,10 +20,9 @@ if (!octaveCli) {
 
 const resolvedCli = realpathSync(octaveCli);
 const cliDir = dirname(resolvedCli);
-
-// Ensure Node treats extensionless Emscripten binaries (e.g. octave-cli-11.3.0) as CommonJS
-// even when invoked inside a repository whose root package.json sets "type": "module".
 await writeFile(join(cliDir, 'package.json'), '{"type":"commonjs"}\n');
+
+const requireFftw = process.env.BUILD_FROM_SOURCE === '1';
 
 const work = await mkdtemp(join(tmpdir(), 'xoctave-node-'));
 try {
@@ -39,18 +40,52 @@ end
     await writeFile(
         smokePath,
         `addpath('${work.replaceAll("'", "''")}');
+
+% 1. Dense linear algebra, eigenvalues & SVD (OpenBLAS / LAPACK)
 A = [4, -1, 0; -1, 4, -1; 0, -1, 4];
 b = [15; 10; 10];
 x = A \\ b;
 assert(norm(A * x - b) < 1e-12);
 ev = sort(eig(A));
 assert(abs(ev(1) - (4 - sqrt(2))) < 1e-10);
+S = svd(A);
+assert(abs(S(1) - (4 + sqrt(2))) < 1e-10);
+
+% 2. Sparse matrix solve (SuiteSparse) & ARPACK eigs
+Nsp = 40;
+e = ones(Nsp, 1);
+L = spdiags([-e, 2*e, -e], -1:1, Nsp, Nsp);
+x_sp = L \\ ones(Nsp, 1);
+assert(norm(L * x_sp - ones(Nsp, 1)) < 1e-11);
+lam_min = eigs(L, 1, 'sm');
+assert(lam_min > 0 && lam_min < 0.02);
+
+% 3. Continuous ODE45 mass-spring-damper
 [t, y] = ode45(@(t, s) [s(2); -4*s(1) - 1.2*s(2) + 1.0], [0, 5], [0; 0]);
 assert(abs(y(end, 1) - 0.25) < 0.015);
-Fs = 256; N = 256; tt = (0:N-1)/Fs;
-X = abs(fft(1.5*sin(2*pi*12*tt) + 0.8*cos(2*pi*45*tt)))/(N/2);
-[~, idx] = sort(X(1:N/2), 'descend');
-assert(idx(1) - 1 == 12 && idx(2) - 1 == 45);
+
+% 4. Native FFTW3 double + single precision (when built with --with-fftw3)
+feat = __octave_config_info__('build_features');
+if (isfield(feat, 'FFTW3') && feat.FFTW3 && isfield(feat, 'FFTW3F') && feat.FFTW3F)
+  Fs = 256; N = 256; tt = (0:N-1)/Fs;
+  sig = 1.5*sin(2*pi*12*tt) + 0.8*cos(2*pi*45*tt);
+  Y = fft(sig);
+  assert(max(abs(real(ifft(Y)) - sig)) < 1e-12);
+  X = abs(Y)/(N/2);
+  [~, idx] = sort(X(1:N/2), 'descend');
+  assert(idx(1) - 1 == 12 && idx(2) - 1 == 45);
+  assert(max(abs(ifft(fft(single(sig))) - single(sig))) < 1e-5);
+  printf('FFTW3_NATIVE_VERIFIED=1\\n');
+else
+  assert(${requireFftw ? 'false' : 'true'}, 'Expected FFTW3/FFTW3F in full source build');
+  printf('FFTW3_NATIVE_VERIFIED=0\\n');
+end
+
+% 5. PCRE2 regular expressions
+tok = regexp('octave-11.3.0-wasm', '([0-9]+\\.[0-9]+\\.[0-9]+)', 'tokens');
+assert(strcmp(tok{1}{1}, '11.3.0'));
+
+% 6. Multi-file closed-loop PID + RK4
 dt = 0.01; st = [0; 0]; xi = 0; xd = 0;
 rhs = @(s, u) [s(2); -4*s(1) - 1.2*s(2) + u];
 for k = 1:500

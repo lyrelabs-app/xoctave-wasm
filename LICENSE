@@ -1,7 +1,7 @@
 GNU GENERAL PUBLIC LICENSE
 Version 3, 29 June 2007
 
-This repository packages genuine GNU Octave (GPL-3.0-or-later) for WebAssembly.
+This repository packages GNU Octave (GPL-3.0-or-later) for WebAssembly.
 Distributions containing compiled GNU Octave binaries are governed by the
 GNU General Public License v3.0 or later. See https://www.gnu.org/licenses/gpl-3.0.txt
 for the complete license text and NOTICE for bundled dependency provenance.

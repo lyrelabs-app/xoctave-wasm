@@ -4,3 +4,14 @@ channels:
   - https://prefix.dev/conda-forge
 dependencies:
   - xeus-octave
+  - octave
+  - fftw
+  - hdf5
+  - glpk
+  - qhull
+  - qrupdate
+  - sundials
+  - suitesparse
+  - arpack
+  - pcre2
+  - openblas

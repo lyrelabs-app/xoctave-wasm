@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Unit tests for scripts/pack-assets.py."""
+"""Unit tests for scripts/pack-assets.py, scripts/resolve-packages.py, and scripts/patch-octave-recipe.py."""
 import hashlib
 import importlib.util
 import json
@@ -8,12 +8,21 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-spec = importlib.util.spec_from_file_location("pack_assets", ROOT / "scripts" / "pack-assets.py")
-packer = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(packer)
 
 
-class PackAssetsTests(unittest.TestCase):
+def load_module(name: str, rel_path: str):
+    spec = importlib.util.spec_from_file_location(name, ROOT / rel_path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+packer = load_module("pack_assets", "scripts/pack-assets.py")
+resolver = load_module("resolve_packages", "scripts/resolve-packages.py")
+patcher = load_module("patch_octave_recipe", "scripts/patch-octave-recipe.py")
+
+
+class BuildScriptsTests(unittest.TestCase):
     def test_packs_manifest_sha256_and_preserves_bind_mount_inode(self):
         with tempfile.TemporaryDirectory() as tmp:
             base = Path(tmp)
@@ -56,6 +65,39 @@ class PackAssetsTests(unittest.TestCase):
             self.assertIn("package/octave-lock.json", manifest["files"])
             self.assertFalse((out_dir / "stale.txt").exists())
             self.assertEqual(out_dir.stat().st_ino, inode_before)
+
+    def test_resolves_cpp_libs_and_forge_packages_from_repodata(self):
+        available = {"xeus-octave", "octave", "fftw", "hdf5", "octave-signal", "octave-control", "numpy"}
+        res = resolver.resolve_spec_lists(available, include_forge=True, extra_packages=["octave-image"])
+        self.assertEqual(res["cppLibs"], ["fftw", "hdf5"])
+        self.assertEqual(res["forgePackages"], ["octave-control", "octave-signal"])
+        self.assertEqual(
+            res["installSpecs"],
+            ["xeus-octave", "fftw", "hdf5", "octave-control", "octave-signal", "octave-image"],
+        )
+
+    def test_patches_octave_recipe_to_enable_fftw_and_cpp_libs(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            rdir = Path(tmp)
+            (rdir / "recipe.yaml").write_text(
+                "requirements:\n  host:\n    - openblas\n  run:\n    - openblas\n",
+                encoding="utf-8",
+            )
+            (rdir / "build.sh").write_text(
+                "./configure --without-fftw3 --without-fftw3f --disable-dl\n",
+                encoding="utf-8",
+            )
+            summary = patcher.patch_recipe_dir(rdir, ["fftw", "hdf5"])
+            self.assertEqual(summary["addedLibraries"], ["fftw", "hdf5"])
+            yaml_out = (rdir / "recipe.yaml").read_text(encoding="utf-8")
+            self.assertIn("- fftw", yaml_out)
+            self.assertIn("- hdf5", yaml_out)
+            sh_out = (rdir / "build.sh").read_text(encoding="utf-8")
+            self.assertNotIn("--without-fftw3", sh_out)
+            self.assertIn("--with-fftw3", sh_out)
+            self.assertIn("--with-fftw3f", sh_out)
+            self.assertIn("--with-hdf5", sh_out)
+            self.assertIn("--enable-dl", sh_out)
 
 
 if __name__ == "__main__":

@@ -64,7 +64,6 @@ def find_xeus_dir(lite_dir: Path) -> Path:
 
 
 def pack_assets(wasm_prefix: Path, lite_dir: Path, out_dir: Path, channel: str) -> dict:
-    # Clean children rather than out_dir itself so Docker bind mounts stay intact.
     out_dir.mkdir(parents=True, exist_ok=True)
     for child in out_dir.iterdir():
         if child.is_dir() and not child.is_symlink():

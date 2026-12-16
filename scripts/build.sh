@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # scripts/build.sh
-# Builds the static JupyterLite + xeus-octave WebAssembly demo (dist-pages/)
+# Builds feature-complete GNU Octave + xeus-octave WebAssembly (dist-pages/)
 # and exports the verified standalone WASM bundle (dist-wasm/).
 set -euo pipefail
 
@@ -10,10 +10,13 @@ OUT_PAGES="${OUT_PAGES:-$ROOT_DIR/dist-pages}"
 OUT_WASM="${OUT_WASM:-$ROOT_DIR/dist-wasm}"
 OCTAVE_CHANNEL="${OCTAVE_CHANNEL:-https://prefix.dev/emscripten-forge/6x}"
 CONDA_CHANNEL="${CONDA_CHANNEL:-https://prefix.dev/conda-forge}"
+BUILD_FROM_SOURCE="${BUILD_FROM_SOURCE:-1}"
+INCLUDE_FORGE_PACKAGES="${INCLUDE_FORGE_PACKAGES:-1}"
 EXTRA_PACKAGES="${EXTRA_PACKAGES:-}"
 
 WASM_PREFIX="$WORK_DIR/envs/xeus-octave"
 HOST_PREFIX="$WORK_DIR/envs/xeus-lite-host"
+RESOLVED_JSON="$WORK_DIR/resolved-packages.json"
 
 mkdir -p "$WORK_DIR/envs" "$OUT_PAGES" "$OUT_WASM"
 
@@ -38,26 +41,50 @@ if [[ -z "$MAMBA_BIN" ]]; then
   fi
 fi
 
-# 2. Install emscripten-wasm32 GNU Octave + xeus-octave
-echo "==> Resolving emscripten-wasm32 xeus-octave from $OCTAVE_CHANNEL"
-rm -rf "$WASM_PREFIX"
-WASM_SPECS=(xeus-octave)
-if [[ -n "$EXTRA_PACKAGES" ]]; then
-  # shellcheck disable=SC2206
-  WASM_SPECS+=($EXTRA_PACKAGES)
+# 2. Discover available C++ libraries and octave-* Forge packages on emscripten-forge/6x
+FORGE_FLAG=""
+if [[ "$INCLUDE_FORGE_PACKAGES" != "1" ]]; then
+  FORGE_FLAG="--no-forge"
 fi
+echo "==> Discovering available C++ libraries and Forge packages on $OCTAVE_CHANNEL ..."
+INSTALL_LINE="$(python3 "$ROOT_DIR/scripts/resolve-packages.py" \
+  --channel "$OCTAVE_CHANNEL" \
+  --platform emscripten-wasm32 \
+  $FORGE_FLAG \
+  --extra "$EXTRA_PACKAGES" \
+  --out-json "$RESOLVED_JSON")"
+echo "==> Resolved WASM package specs: $INSTALL_LINE"
+
+# 3. Compile feature-complete Octave + xeus-octave from source (with FFTW3, HDF5, GLPK, Qhull, etc.)
+CHANNEL_ARGS=(-c "$OCTAVE_CHANNEL" -c "$CONDA_CHANNEL")
+if [[ "$BUILD_FROM_SOURCE" == "1" ]]; then
+  LOCAL_CHANNEL="$WORK_DIR/local-wasm-channel"
+  MAMBA_BIN="$MAMBA_BIN" \
+  WORK_DIR="$WORK_DIR" \
+  OCTAVE_CHANNEL="$OCTAVE_CHANNEL" \
+  CONDA_CHANNEL="$CONDA_CHANNEL" \
+  RESOLVED_JSON="$RESOLVED_JSON" \
+    bash "$ROOT_DIR/scripts/build-from-source.sh"
+  CHANNEL_ARGS=(-c "file://$LOCAL_CHANNEL" -c "$OCTAVE_CHANNEL" -c "$CONDA_CHANNEL")
+fi
+
+# 4. Create the emscripten-wasm32 environment with all C++ libraries & Forge packages
+echo "==> Installing feature-complete emscripten-wasm32 prefix at $WASM_PREFIX"
+rm -rf "$WASM_PREFIX"
+# shellcheck disable=SC2206
+WASM_SPECS=($INSTALL_LINE)
 
 "$MAMBA_BIN" create -y \
   --platform=emscripten-wasm32 \
   --prefix="$WASM_PREFIX" \
   --override-channels \
-  -c "$OCTAVE_CHANNEL" \
-  -c "$CONDA_CHANNEL" \
+  "${CHANNEL_ARGS[@]}" \
   "${WASM_SPECS[@]}"
 
-"$MAMBA_BIN" list --prefix="$WASM_PREFIX" | grep -E "octave|emscripten|openblas|xeus" || true
+echo "==> Installed WASM packages:"
+"$MAMBA_BIN" list --prefix="$WASM_PREFIX"
 
-# 3. Create or reuse host JupyterLite builder environment
+# 5. Create or reuse host JupyterLite builder environment
 if [[ ! -x "$HOST_PREFIX/bin/jupyter" ]]; then
   echo "==> Creating host JupyterLite builder environment..."
   "$MAMBA_BIN" create -y \
@@ -67,7 +94,7 @@ if [[ ! -x "$HOST_PREFIX/bin/jupyter" ]]; then
     python=3.12 jupyterlite-core "jupyterlite-xeus>=4.0" jupyter_server jupyterlab notebook python-libarchive-c
 fi
 
-# 4. Build static JupyterLite + xeus-octave app (bind-mount safe cleanup)
+# 6. Build static JupyterLite + xeus-octave app (bind-mount safe cleanup)
 echo "==> Building static JupyterLite + xeus-octave app -> $OUT_PAGES/app"
 mkdir -p "$OUT_PAGES"
 find "$OUT_PAGES" -mindepth 1 -maxdepth 1 -exec rm -rf {} +
@@ -79,7 +106,7 @@ PATH="$(dirname "$MAMBA_BIN"):$HOST_PREFIX/bin:$PATH" \
     --contents "$ROOT_DIR/content" \
     --output-dir "$OUT_PAGES/app"
 
-# 5. Export standalone SHA-256 verified WASM bundle -> dist-wasm/
+# 7. Export standalone SHA-256 verified WASM bundle -> dist-wasm/
 echo "==> Packing standalone verified WASM bundle -> $OUT_WASM"
 "$HOST_PREFIX/bin/python" "$ROOT_DIR/scripts/pack-assets.py" \
   --wasm-prefix "$WASM_PREFIX" \
@@ -87,7 +114,7 @@ echo "==> Packing standalone verified WASM bundle -> $OUT_WASM"
   --out-dir "$OUT_WASM" \
   --channel "$OCTAVE_CHANNEL"
 
-# 6. Stage static landing page & metadata into dist-pages/
+# 8. Stage static landing page & metadata into dist-pages/
 cp "$ROOT_DIR/web/index.html" "$OUT_PAGES/index.html"
 cp "$ROOT_DIR/web/styles.css" "$OUT_PAGES/styles.css"
 cp "$ROOT_DIR/web/app.js" "$OUT_PAGES/app.js"

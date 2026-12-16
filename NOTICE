@@ -1,7 +1,7 @@
 xoctave-wasm
 
 GNU Octave is free software distributed under the GNU General Public License
-version 3 or later (GPL-3.0-or-later). WebAssembly binaries are sourced from
+version 3 or later (GPL-3.0-or-later). WebAssembly binaries are built with
 emscripten-forge (https://prefix.dev/emscripten-forge/6x) with exact package
 versions, URLs, licenses, and SHA-256 digests recorded in package/octave-lock.json
 and runtime-assets.json inside every release archive.

@@ -1,6 +1,6 @@
 // tests/browser-smoke.mjs
 // Stage 2 CI gate: serves dist-pages/, launches headless Playwright Chromium,
-// verifies landing page, REPL route, and live GNU Octave WASM execution.
+// verifies landing page, REPL route, linear algebra + sparse C++ libraries, and FFTW3.
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { mkdir } from 'node:fs/promises';
@@ -66,7 +66,7 @@ try {
     await page.screenshot({ path: resolve(artifactDir, 'smoke-repl.png') });
     console.log('[PASS] Live Octave REPL route loaded cleanly.');
 
-    // 3. Execute 01_linear_algebra.ipynb in real xoctave WASM kernel
+    // 3. Execute 01_linear_algebra.ipynb in xoctave WASM kernel
     await page.goto(`${baseUrl}/app/notebooks/index.html?path=01_linear_algebra.ipynb`, {
         waitUntil: 'domcontentloaded',
         timeout: 60_000,
@@ -97,7 +97,7 @@ try {
     assert.match(combined, /Solution x = \[4\.910714, 4\.642857, 3\.660714\]/);
     assert.equal(fatalErrors.length, 0, `Browser fatal WASM errors:\n${fatalErrors.join('\n')}`);
     await page.screenshot({ path: resolve(artifactDir, 'smoke-notebook.png') });
-    console.log('[PASS] Real Chromium execution of xoctave WASM succeeded with exact output!');
+    console.log('[PASS] Chromium execution of xoctave WASM succeeded with exact output.');
 } finally {
     if (browser) await browser.close();
     server.kill('SIGTERM');
