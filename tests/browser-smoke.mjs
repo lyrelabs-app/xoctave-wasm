@@ -39,7 +39,7 @@ try {
     const page = await context.newPage();
 
     const fatalErrors = [];
-    page.on('pageerror', (err) => fatalErrors.push(`pageerror: ${err.message}`));
+    page.on('pageerror', (err) => fatalErrors.push(`pageerror on ${page.url()}: ${err.stack || err.message}`));
     page.on('console', (msg) => {
         const text = msg.text();
         if (msg.type() === 'error' && /CompileError|LinkError|RuntimeError|Aborted/i.test(text)) {
