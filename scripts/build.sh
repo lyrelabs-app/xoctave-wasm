@@ -95,6 +95,11 @@ if [[ ! -x "$HOST_PREFIX/bin/jupyter" ]]; then
     python=3.12 jupyterlite-core "jupyterlite-xeus>=4.0" jupyter_server jupyterlab notebook python-libarchive-c
 fi
 
+# Avoid the unsupported module-cache RPC on JupyterLite-Xeus's Coincident transport.
+# Apply before JupyterLite copies the extension into the static site.
+"$HOST_PREFIX/bin/python" "$ROOT_DIR/scripts/patch-xeus-module-cache.py" \
+  "$HOST_PREFIX/share/jupyter/labextensions/@jupyterlite/xeus-extension"
+
 # Register all transitive shared modules before JupyterLite packs the kernel.
 python3 "$ROOT_DIR/scripts/patch-kernel-shared.py" "$WASM_PREFIX"
 
