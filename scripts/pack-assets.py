@@ -97,6 +97,20 @@ def pack_assets(wasm_prefix: Path, lite_dir: Path, out_dir: Path, channel: str) 
             (cli_dir / "package.json").write_text('{"type":"commonjs"}\n', encoding="utf-8")
             copied_rel.append("package/cli/package.json")
 
+            # The CLI locates its side modules in ../lib and its .m files
+            # relative to OCTAVE_HOME. Preserve that layout beside cli/.
+            runtime_files = list((wasm_prefix / "lib").glob("*.so*"))
+            for directory in ("lib/octave", "share/octave", "libexec/octave"):
+                runtime_files.extend((wasm_prefix / directory).rglob("*"))
+            for src in sorted(set(runtime_files)):
+                if not src.is_file() or src.suffix in {".a", ".la"}:
+                    continue
+                rel = src.relative_to(wasm_prefix)
+                dest = pkg_dir / rel
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(src, dest, follow_symlinks=True)
+                copied_rel.append(f"package/{rel.as_posix()}")
+
     lock = collect_conda_lock(wasm_prefix, channel)
     (pkg_dir / "octave-lock.json").write_text(json.dumps(lock, indent=2) + "\n", encoding="utf-8")
     copied_rel.append("package/octave-lock.json")

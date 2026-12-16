@@ -9,19 +9,46 @@ from pathlib import Path
 
 
 CONFIGURE_ENABLE_FLAGS = {
-    "fftw": ["--with-fftw3", "--with-fftw3f"],
+    "fftw": ["--with-fftw3", "--with-fftw3f", "--disable-fftw-threads"],
+    "fftw-static": ["--with-fftw3", "--with-fftw3f", "--disable-fftw-threads"],
     "hdf5": ["--with-hdf5"],
     "glpk": ["--with-glpk"],
     "qhull": ["--with-qhull"],
     "qrupdate": ["--with-qrupdate"],
     "sundials": ["--with-sundials_ida", "--with-sundials_nvecserial"],
-    "suitesparse": ["--with-suitesparse"],
+    "suitesparse": ["--with-" + name for name in (
+        "suitesparseconfig", "amd", "camd", "colamd", "ccolamd", "cholmod",
+        "cxsparse", "umfpack", "spqr", "klu",
+    )],
     "arpack": ["--with-arpack"],
+    "arpack-static": ["--with-arpack"],
 }
 
 
-def add_runtime_requirements(yaml_text: str, libraries: list[str]) -> str:
-    if not libraries:
+# Static SuiteSparse archives need their transitive link dependencies in the
+# configure probes as well as in the final Octave link. Keep actual link checks.
+_SPARSE_BASE = "-lamd -lcamd -lcolamd -lccolamd -lsuitesparseconfig"
+_SPARSE_BLAS = "-llapack -lblas -lflang_rt.runtime -lm"
+_STATIC_SPARSE_LINKS = {
+    "cholmod": f"-lcholmod {_SPARSE_BASE} {_SPARSE_BLAS}",
+    "umfpack": f"-lumfpack -lcholmod {_SPARSE_BASE} {_SPARSE_BLAS}",
+    "spqr": f"-lspqr -lcholmod {_SPARSE_BASE} {_SPARSE_BLAS}",
+    "klu": f"-lklu -lbtf -lcholmod {_SPARSE_BASE} {_SPARSE_BLAS}",
+}
+STATIC_SPARSE_COMPONENTS = {
+    "libsuitesparseconfig-static", "libamd-static", "libcamd-static",
+    "libcolamd-static", "libccolamd-static", "libcholmod-static",
+    "libcxsparse-static", "libumfpack-static", "libspqr-static", "libklu-static",
+}
+CONFIGURE_ENABLE_FLAGS["suitesparse-static"] = [
+    f'--with-{name}="{_STATIC_SPARSE_LINKS[name]}"' if name in _STATIC_SPARSE_LINKS
+    else f"--with-{name}"
+    for name in (flag.removeprefix("--with-") for flag in CONFIGURE_ENABLE_FLAGS["suitesparse"])
+]
+
+
+def add_runtime_requirements(yaml_text: str, libraries: list[str], *, host_only: list[str] | None = None) -> str:
+    if not libraries and not host_only:
         return yaml_text
 
     # Keep edits inside the package requirements, including indentless YAML lists.
@@ -40,7 +67,9 @@ def add_runtime_requirements(yaml_text: str, libraries: list[str]) -> str:
     default_item_indent = host_item.group(1) if host_item else indent + "  "
     sibling = re.compile(rf"^{re.escape(indent)}[A-Za-z_][\w-]*:", re.M)
 
-    for section in ("host", "run"):
+    for section, section_libs in (("host", [*libraries, *(host_only or [])]), ("run", libraries)):
+        if not section_libs:
+            continue
         match = re.search(rf"^{re.escape(indent)}{section}:[ \t]*\n", block, re.M)
         if match is None:
             if section == "host" or re.search(rf"^{re.escape(indent)}{section}:", block, re.M):
@@ -61,7 +90,7 @@ def add_runtime_requirements(yaml_text: str, libraries: list[str]) -> str:
         item_indent = item.group(1) if item else default_item_indent
         additions = [
             f"{item_indent}- {lib}\n"
-            for lib in libraries
+            for lib in section_libs
             if not re.search(
                 rf"^{re.escape(item_indent)}-[ \t]+{re.escape(lib)}(?=[ \t=<>!#\n]|$)",
                 existing, re.M,
@@ -98,8 +127,12 @@ def patch_recipe_dir(recipe_dir: Path, available_cpp_libs: list[str]) -> dict:
         raise FileNotFoundError(f"Missing recipe.yaml in {recipe_dir}")
 
     yaml_text = recipe_yaml.read_text(encoding="utf-8")
-    libs_to_add = list(dict.fromkeys(lib for lib in available_cpp_libs if lib in CONFIGURE_ENABLE_FLAGS))
-    yaml_text = add_runtime_requirements(yaml_text, libs_to_add)
+    libs_to_add = list(dict.fromkeys(lib for lib in available_cpp_libs if lib in CONFIGURE_ENABLE_FLAGS or lib in STATIC_SPARSE_COMPONENTS))
+    static_sparse = "suitesparse-static" in libs_to_add or STATIC_SPARSE_COMPONENTS <= set(libs_to_add)
+    yaml_text = add_runtime_requirements(
+        yaml_text, [lib for lib in libs_to_add if not lib.endswith("-static")],
+        host_only=[lib for lib in libs_to_add if lib.endswith("-static")],
+    )
 
     pre_js = recipe_dir / "pre.js"
     if libs_to_add and pre_js.is_file():
@@ -110,15 +143,24 @@ def patch_recipe_dir(recipe_dir: Path, available_cpp_libs: list[str]) -> dict:
     enabled_flags: list[str] = []
     if build_sh.is_file():
         sh_text = build_sh.read_text(encoding="utf-8")
-        for lib in libs_to_add:
-            # Remove any --without-<lib>* flags from configure invocation
-            sh_text = re.sub(
-                rf"^[ \t]*--without-{re.escape(lib)}[a-zA-Z0-9_-]*[ \t]*\\[ \t]*\n",
-                "", sh_text, flags=re.M,
-            )
-            sh_text = re.sub(rf"[ \t]+--without-{re.escape(lib)}[a-zA-Z0-9_-]*", "", sh_text)
+        features = [lib for lib in libs_to_add if lib in CONFIGURE_ENABLE_FLAGS and lib not in STATIC_SPARSE_COMPONENTS]
+        if static_sparse:
+            features = [lib for lib in features if lib != "suitesparse"]
+            if "suitesparse-static" not in features:
+                features.append("suitesparse-static")
+        for lib in features:
             for flag in CONFIGURE_ENABLE_FLAGS[lib]:
-                if flag not in sh_text:
+                if flag == "--disable-fftw-threads":
+                    sh_text = sh_text.replace("--enable-fftw-threads", flag)
+                    if flag not in sh_text and flag not in enabled_flags:
+                        enabled_flags.append(flag)
+                    continue
+                name = flag.split("=", 1)[0].removeprefix("--with-")
+                disabled = rf"--without-{re.escape(name)}(?=[\s=]|$)(?:=\S+)?"
+                sh_text = re.sub(rf"^[ \t]*{disabled}[ \t]*\\[ \t]*\n", "", sh_text, flags=re.M)
+                sh_text = re.sub(rf"[ \t]+{disabled}", "", sh_text)
+                sh_text = re.sub(rf"[ \t]+--with-{re.escape(name)}=no(?=\s|$)", "", sh_text)
+                if flag not in sh_text and flag not in enabled_flags:
                     enabled_flags.append(flag)
 
         # Ensure dynamic .oct C++ module loading is enabled
@@ -134,7 +176,39 @@ def patch_recipe_dir(recipe_dir: Path, available_cpp_libs: list[str]) -> dict:
             )
             if not count:
                 raise ValueError(f"Missing configure invocation in {build_sh}")
+        required_macros = []
+        if static_sparse or "suitesparse" in libs_to_add:
+            required_macros.extend(["UMFPACK", "ARPACK"])
+        if "fftw" in libs_to_add or "fftw-static" in libs_to_add:
+            required_macros.extend(["FFTW3", "FFTW3F"])
+        if required_macros and "# Verify required Octave features" not in sh_text:
+            # The upstream build runs configure in _build, then compiles there.
+            make = re.search(r"^emmake make --jobs[^\n]*", sh_text, re.M)
+            if make:
+                gate = (
+                    "# Verify required Octave features before compilation.\n"
+                    f"for feature in {' '.join(required_macros)}; do\n"
+                    '  if ! grep -Eq "^#define HAVE_${feature}[[:space:]]+1$" config.h; then\n'
+                    '    echo "ERROR: Octave configure did not enable ${feature}; inspect config.log" >&2\n'
+                    '    exit 1\n'
+                    '  fi\n'
+                    'done\n\n'
+                )
+                sh_text = sh_text[:make.start()] + gate + sh_text[make.start():]
         build_sh.write_text(sh_text, encoding="utf-8")
+
+    if static_sparse or "suitesparse" in libs_to_add:
+        # Test the packaged runtime before building xeus-octave against it.
+        marker = 'XOCTAVE_SPARSE_PACKAGE_PASS'
+        if marker not in yaml_text and '  - node ${PREFIX}/bin/octave-cli --help\n' in yaml_text:
+            sparse_test = (
+                '  - node ${PREFIX}/bin/octave-cli --eval "'
+                "A=spdiags([-ones(40,1),2*ones(40,1),-ones(40,1)],-1:1,40,40); "
+                "assert(abs(eigs(A,1,'sm')-(2-2*cos(pi/41)))<1e-8); "
+                f"disp('{marker}')\"\n"
+            )
+            yaml_text = yaml_text.replace('  - node ${PREFIX}/bin/octave-cli --help\n', '  - node ${PREFIX}/bin/octave-cli --help\n' + sparse_test, 1)
+            recipe_yaml.write_text(yaml_text, encoding="utf-8")
 
     summary = {"addedLibraries": libs_to_add, "addedConfigureFlags": enabled_flags}
     print(f"Patched Octave recipe in {recipe_dir}: {json.dumps(summary)}")

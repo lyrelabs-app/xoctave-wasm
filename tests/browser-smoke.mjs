@@ -48,10 +48,10 @@ try {
     });
 
     // 1. Landing page + SHA-256 manifest bar
-    await page.goto(`${baseUrl}/`, { waitUntil: 'networkidle', timeout: 60_000 });
+    await page.goto(`${baseUrl}/`, { waitUntil: 'domcontentloaded', timeout: 60_000 });
     await page.waitForFunction(
         () => document.getElementById('meta-status')?.textContent?.includes('SHA-256 verified'),
-        { timeout: 30_000 },
+        undefined, { timeout: 30_000 },
     );
     await page.screenshot({ path: resolve(artifactDir, 'smoke-landing.png') });
     console.log('[PASS] Landing page & runtime-assets.json verified.');
@@ -95,9 +95,28 @@ try {
     const combined = (await outputLocator.allInnerTexts()).join('\n');
     assert.match(combined, /OCTAVE_SMOKE_OK/);
     assert.match(combined, /Solution x = \[4\.910714, 4\.642857, 3\.660714\]/);
-    assert.equal(fatalErrors.length, 0, `Browser fatal WASM errors:\n${fatalErrors.join('\n')}`);
     await page.screenshot({ path: resolve(artifactDir, 'smoke-notebook.png') });
     console.log('[PASS] Chromium execution of xoctave WASM succeeded with exact output.');
+
+    await page.goto(`${baseUrl}/app/notebooks/index.html?path=03_fft_spectrum.ipynb`, {
+        waitUntil: 'domcontentloaded', timeout: 60_000,
+    });
+    const fftCell = page.locator('.jp-CodeCell').first();
+    await fftCell.waitFor({ state: 'visible', timeout: 90_000 });
+    const fftOutput = page.locator('.jp-OutputArea-output').filter({ hasText: 'OCTAVE_FFT_OK' }).first();
+    await page.waitForTimeout(4_000);
+    await fftCell.click();
+    await page.keyboard.press('Shift+Enter');
+    try {
+        await fftOutput.waitFor({ state: 'visible', timeout: 120_000 });
+    } catch {
+        await fftCell.click();
+        await page.keyboard.press('Shift+Enter');
+        await fftOutput.waitFor({ state: 'visible', timeout: 120_000 });
+    }
+    await page.screenshot({ path: resolve(artifactDir, 'smoke-fft.png') });
+    assert.equal(fatalErrors.length, 0, `Browser fatal WASM errors:\n${fatalErrors.join('\n')}`);
+    console.log('[PASS] Chromium FFT round-trip and spectrum verified.');
 } finally {
     if (browser) await browser.close();
     server.kill('SIGTERM');

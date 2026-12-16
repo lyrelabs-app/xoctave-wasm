@@ -78,6 +78,7 @@ WASM_SPECS=($INSTALL_LINE)
   --platform=emscripten-wasm32 \
   --prefix="$WASM_PREFIX" \
   --override-channels \
+  --strict-channel-priority \
   "${CHANNEL_ARGS[@]}" \
   "${WASM_SPECS[@]}"
 
@@ -93,6 +94,9 @@ if [[ ! -x "$HOST_PREFIX/bin/jupyter" ]]; then
     -c "$CONDA_CHANNEL" \
     python=3.12 jupyterlite-core "jupyterlite-xeus>=4.0" jupyter_server jupyterlab notebook python-libarchive-c
 fi
+
+# Register all transitive shared modules before JupyterLite packs the kernel.
+python3 "$ROOT_DIR/scripts/patch-kernel-shared.py" "$WASM_PREFIX"
 
 # 6. Build static JupyterLite + xeus-octave app (bind-mount safe cleanup)
 echo "==> Building static JupyterLite + xeus-octave app -> $OUT_PAGES/app"

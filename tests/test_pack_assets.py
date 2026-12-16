@@ -21,6 +21,7 @@ def load_module(name: str, rel_path: str):
 
 packer = load_module("pack_assets", "scripts/pack-assets.py")
 resolver = load_module("resolve_packages", "scripts/resolve-packages.py")
+kernel = load_module("patch_kernel_shared", "scripts/patch-kernel-shared.py")
 patcher = load_module("patch_octave_recipe", "scripts/patch-octave-recipe.py")
 
 
@@ -78,6 +79,120 @@ class BuildScriptsTests(unittest.TestCase):
             res["installSpecs"],
             ["xeus-octave", "fftw", "hdf5", "octave-control", "octave-signal", "octave-image"],
         )
+
+    def test_resolves_static_numerical_libraries_without_runtime_archives(self):
+        available = {"xeus-octave", "suitesparse-static", "arpack-static", "fftw-static", "hdf5"}
+        result = resolver.resolve_spec_lists(available)
+        self.assertEqual(set(result["cppLibs"]), available - {"xeus-octave"})
+        self.assertEqual(result["installSpecs"], ["xeus-octave", "hdf5"])
+        components = set(resolver.SUITESPARSE_COMPONENTS)
+        result = resolver.resolve_spec_lists(components | {"xeus-octave"})
+        self.assertEqual(set(result["cppLibs"]), components)
+        self.assertEqual(components, patcher.STATIC_SPARSE_COMPONENTS)
+        result = resolver.resolve_spec_lists(components - {"libumfpack-static"})
+        self.assertEqual(result["cppLibs"], [])
+
+    def test_kernel_shared_transitive_dependencies(self):
+        def wasm(*names):
+            # Small dylink.0 custom sections with one-byte LEB128 lengths.
+            def string(value):
+                data = value.encode()
+                return bytes([len(data)]) + data
+            needed = bytes([len(names)]) + b"".join(string(name) for name in names)
+            dylink = string("dylink.0") + bytes([2, len(needed)]) + needed
+            return b"\0asm\x01\0\0\0\0" + bytes([len(dylink)]) + dylink
+
+        with tempfile.TemporaryDirectory() as tmp:
+            prefix = Path(tmp)
+            for rel, data in {
+                "bin/xoctave.wasm": wasm("liboctave.so"),
+                "lib/octave/11.3.0/liboctave.so": wasm("libhdf5.so"),
+                "lib/libhdf5.so": wasm("libz.so"),
+                "lib/libz.so": wasm(),
+            }.items():
+                path = prefix / rel
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes(data)
+            spec = prefix / "share/jupyter/kernels/xoctave/kernel.json"
+            spec.parent.mkdir(parents=True)
+            spec.write_text(json.dumps({"metadata": {"shared": {
+                "liboctave.so": "lib/octave/11.3.0/liboctave.so"
+            }}}))
+            result = kernel.patch_kernel_shared(prefix)
+            self.assertEqual(list(result), ["libz.so", "libhdf5.so", "liboctave.so"])
+            self.assertEqual(result["libhdf5.so"], "lib/libhdf5.so")
+            self.assertEqual(kernel.patch_kernel_shared(prefix), result)
+            (prefix / "lib/libz.so").unlink()
+            with self.assertRaises(FileNotFoundError):
+                kernel.patch_kernel_shared(prefix)
+
+    def test_static_suitesparse_configure_flags_and_early_feature_gate(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            rdir = Path(tmp)
+            recipe = rdir / "recipe.yaml"
+            recipe.write_text(
+                "requirements:\n  host:\n  - arpack-static\n  run_exports:\n  - octave\n"
+                "tests:\n- script:\n  - node ${PREFIX}/bin/octave-cli --help\n"
+            )
+            build = rdir / "build.sh"
+            build.write_text(
+                "emconfigure ../configure " + "\\\n"
+                "  --without-umfpack " + "\\\n"
+                "  --without-cholmod " + "\\\n"
+                "  --disable-dl\n"
+                "emmake make --jobs 3\n"
+            )
+            libs = ["suitesparse-static", "arpack-static", "fftw-static"]
+            patcher.patch_recipe_dir(rdir, libs)
+            sh = build.read_text()
+            yaml = recipe.read_text()
+            self.assertIn('  - suitesparse-static', yaml)
+            self.assertIn('  - fftw-static', yaml)
+            self.assertEqual(yaml.count('  - arpack-static'), 1)
+            self.assertNotIn('  run:', yaml)
+            self.assertNotIn('--without-umfpack', sh)
+            self.assertNotIn('--with-suitesparse ', sh)
+            self.assertIn('--with-umfpack="-lumfpack -lcholmod', sh)
+            self.assertIn('-llapack -lblas -lflang_rt.runtime', sh)
+            self.assertIn('for feature in UMFPACK ARPACK FFTW3 FFTW3F', sh)
+            self.assertIn('XOCTAVE_SPARSE_PACKAGE_PASS', yaml)
+            subprocess.run(['bash', '-n', str(build)], check=True)
+            patcher.patch_recipe_dir(rdir, libs)
+            self.assertEqual(build.read_text(), sh)
+            self.assertEqual(recipe.read_text(), yaml)
+
+    def test_packs_relocatable_cli_runtime_and_excludes_static_archives(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            prefix = base / "prefix"
+            assets = {
+                "bin/octave-cli-11.3.0": b"cli-js",
+                "bin/octave-cli.wasm": b"wasm",
+                "lib/octave/11.3.0/liboctave.so": b"octave",
+                "lib/libhdf5.so": b"hdf5",
+                "lib/libumfpack.a": b"static archive",
+                "lib/octave/11.3.0/liboctinterp.a": b"static archive",
+                "share/octave/11.3.0/m/sparse/eigs.m": b"script",
+                "libexec/octave/helper.wasm": b"helper",
+            }
+            for rel, data in assets.items():
+                dest = prefix / rel
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                dest.write_bytes(data)
+            (prefix / "bin/octave-cli").symlink_to("octave-cli-11.3.0")
+            lite = base / "lite/xeus"
+            lite.mkdir(parents=True)
+            (lite / "xoctave.wasm").write_bytes(b"browser wasm")
+            out = base / "dist-wasm"
+            manifest = packer.pack_assets(prefix, lite.parent, out, "test-channel")
+            for rel in ("cli/octave-cli", "cli/octave-cli-11.3.0", "cli/octave-cli.wasm",
+                        "lib/octave/11.3.0/liboctave.so", "lib/libhdf5.so",
+                        "share/octave/11.3.0/m/sparse/eigs.m", "libexec/octave/helper.wasm"):
+                key = f"package/{rel}"
+                data = (out / key).read_bytes()
+                self.assertEqual(manifest["files"][key]["hash"], hashlib.sha256(data).hexdigest())
+            self.assertFalse(any(name.endswith('.a') for name in manifest["files"]))
+            self.assertFalse((out / "package/cli/octave-cli").is_symlink())
 
     def test_patches_octave_recipe_to_enable_fftw_and_cpp_libs(self):
         with tempfile.TemporaryDirectory() as tmp:

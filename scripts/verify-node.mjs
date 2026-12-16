@@ -10,17 +10,18 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 
 const prefix = resolve(process.argv[2] || 'build-work/envs/xeus-octave');
-const octaveCli = [join(prefix, 'bin/octave-cli'), join(prefix, 'bin/octave-cli.js')].find((p) =>
+const octaveCli = [join(prefix, 'bin/octave-cli'), join(prefix, 'bin/octave-cli.js'), join(prefix, 'cli/octave-cli'), join(prefix, 'cli/octave-cli.js')].find((p) =>
     existsSync(p),
 );
 if (!octaveCli) {
-    console.log(`Note: ${prefix}/bin/octave-cli not found; skipping Node CLI check.`);
-    process.exit(0);
+    throw new Error(`Octave CLI not found in ${prefix}/bin or ${prefix}/cli`);
 }
 
 const resolvedCli = realpathSync(octaveCli);
 const cliDir = dirname(resolvedCli);
-await writeFile(join(cliDir, 'package.json'), '{"type":"commonjs"}\n');
+if (!existsSync(join(cliDir, 'package.json'))) {
+    await writeFile(join(cliDir, 'package.json'), '{"type":"commonjs"}\n');
+}
 
 const requireFftw = process.env.BUILD_FROM_SOURCE === '1';
 
@@ -57,15 +58,19 @@ e = ones(Nsp, 1);
 L = spdiags([-e, 2*e, -e], -1:1, Nsp, Nsp);
 x_sp = L \\ ones(Nsp, 1);
 assert(norm(L * x_sp - ones(Nsp, 1)) < 1e-11);
-lam_min = eigs(L, 1, 'sm');
-assert(lam_min > 0 && lam_min < 0.02);
+feat = __octave_config_info__('build_features');
+assert(isfield(feat, 'UMFPACK') && feat.UMFPACK, 'UMFPACK missing from liboctave');
+assert(isfield(feat, 'ARPACK') && feat.ARPACK, 'ARPACK missing from liboctave');
+[vec, val, flag] = eigs(L, 1, 'sm');
+lam_min = val(1,1);
+assert(flag == 0 && abs(lam_min - (2-2*cos(pi/(Nsp+1)))) < 1e-8);
+assert(norm(L*vec - lam_min*vec) < 1e-8);
 
 % 3. Continuous ODE45 mass-spring-damper
 [t, y] = ode45(@(t, s) [s(2); -4*s(1) - 1.2*s(2) + 1.0], [0, 5], [0; 0]);
-assert(abs(y(end, 1) - 0.25) < 0.015);
+assert(abs(y(end, 1) - 0.26281276) < 0.001);
 
 % 4. Native FFTW3 double + single precision (when built with --with-fftw3)
-feat = __octave_config_info__('build_features');
 if (isfield(feat, 'FFTW3') && feat.FFTW3 && isfield(feat, 'FFTW3F') && feat.FFTW3F)
   Fs = 256; N = 256; tt = (0:N-1)/Fs;
   sig = 1.5*sin(2*pi*12*tt) + 0.8*cos(2*pi*45*tt);
@@ -82,7 +87,7 @@ else
 end
 
 % 5. PCRE2 regular expressions
-tok = regexp('octave-11.3.0-wasm', '([0-9]+\\.[0-9]+\\.[0-9]+)', 'tokens');
+tok = regexp('octave-11.3.0-wasm', '([0-9]+[.][0-9]+[.][0-9]+)', 'tokens');
 assert(strcmp(tok{1}{1}, '11.3.0'));
 
 % 6. Multi-file closed-loop PID + RK4
@@ -108,6 +113,7 @@ printf('NODE_OCTAVE_WASM_PASS y5=%.5f\\n', st(1));
     });
     if (res.stdout) process.stdout.write(res.stdout);
     if (res.stderr) process.stderr.write(res.stderr);
+    if (res.error) throw res.error;
     assert.equal(res.status, 0, `octave-cli exited with status ${res.status}`);
     assert.match(res.stdout, /NODE_OCTAVE_WASM_PASS/);
     console.log('[PASS] Node.js GNU Octave WASM numerical smoke test passed.');

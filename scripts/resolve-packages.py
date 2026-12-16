@@ -14,12 +14,20 @@ FULL_CPP_LIBS = [
     "qhull",
     "qrupdate",
     "sundials",
-    "suitesparse",
     "arpack",
     "openblas",
     "zlib",
     "bzip2",
 ]
+
+
+# Emscripten-forge 6x publishes SuiteSparse as static component packages.
+SUITESPARSE_COMPONENTS = (
+    "libsuitesparseconfig-static", "libamd-static", "libcamd-static",
+    "libcolamd-static", "libccolamd-static", "libcholmod-static",
+    "libcxsparse-static", "libumfpack-static", "libspqr-static",
+    "libklu-static",
+)
 
 
 def fetch_available_names(channel_url: str, platform: str = "emscripten-wasm32") -> set[str]:
@@ -44,13 +52,24 @@ def resolve_spec_lists(
     extra_packages: list[str] | None = None,
 ) -> dict[str, list[str]]:
     cpp_libs = [pkg for pkg in FULL_CPP_LIBS if pkg in available]
+    if "fftw" not in available and "fftw-static" in available:
+        cpp_libs.append("fftw-static")
+    if "suitesparse-static" in available:
+        cpp_libs.append("suitesparse-static")
+    elif set(SUITESPARSE_COMPONENTS) <= available:
+        cpp_libs.extend(SUITESPARSE_COMPONENTS)
+    elif "suitesparse" in available:
+        cpp_libs.append("suitesparse")
+    if "arpack-static" in available:
+        cpp_libs = [pkg for pkg in cpp_libs if pkg != "arpack"]
+        cpp_libs.append("arpack-static")
     forge_pkgs = (
         sorted(name for name in available if name.startswith("octave-"))
         if include_forge
         else []
     )
     extras = [p.strip() for p in (extra_packages or []) if p.strip()]
-    install_specs = ["xeus-octave", *cpp_libs, *forge_pkgs, *extras]
+    install_specs = ["xeus-octave", *(p for p in cpp_libs if not p.endswith("-static")), *forge_pkgs, *extras]
     # Deduplicate preserving order
     deduped = list(dict.fromkeys(install_specs))
     return {

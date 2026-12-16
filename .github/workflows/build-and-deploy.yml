@@ -47,8 +47,7 @@ jobs:
             build-work/bin
             build-work/envs/xeus-lite-host
             build-work/envs/rattler-tools
-            build-work/local-wasm-channel
-          key: xoctave-tools-v2-${{ runner.os }}-${{ hashFiles('scripts/build.sh', 'scripts/build-from-source.sh', 'scripts/patch-octave-recipe.py') }}
+          key: xoctave-tools-v2-${{ runner.os }}-${{ hashFiles('scripts/build.sh', 'scripts/build-from-source.sh', 'scripts/patch-octave-recipe.py', 'scripts/resolve-packages.py', 'recipes/**') }}
 
       - name: Unit test build and asset scripts
         run: python3 -m unittest discover -s tests -p "test_*.py" -v
@@ -64,7 +63,9 @@ jobs:
       - name: Stage 1 Verification — Live GNU Octave WASM in Node.js
         env:
           BUILD_FROM_SOURCE: ${{ github.event.inputs.build_from_source || '1' }}
-        run: node scripts/verify-node.mjs build-work/envs/xeus-octave
+        run: |
+          node scripts/verify-node.mjs build-work/envs/xeus-octave
+          node scripts/verify-node.mjs dist-wasm/package
 
       - name: Install Playwright Chromium
         run: |
@@ -78,7 +79,7 @@ jobs:
         run: |
           tar -czf xoctave-wasm-assets.tar.gz -C dist-wasm .
           sha256sum xoctave-wasm-assets.tar.gz > SHA256SUMS
-          cat SHA256SUMS
+          sha256sum -c SHA256SUMS
 
       - name: Upload browser smoke screenshots
         if: always()

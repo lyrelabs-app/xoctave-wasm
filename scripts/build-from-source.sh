@@ -51,7 +51,27 @@ OCTAVE_RECIPE_DIR="$(dirname "$OCTAVE_RECIPE_YAML")"
 XEUS_OCTAVE_RECIPE_DIR="$(dirname "$XEUS_OCTAVE_RECIPE_YAML")"
 
 # 3. Patch octave recipe to enable all C++ & Fortran libraries available on channel
-CPP_LIBS="$("$TOOLS_PREFIX/bin/python" -c "import json; print(' '.join(json.load(open('$RESOLVED_JSON'))['cppLibs']))")"
+CPP_LIBS="$("$TOOLS_PREFIX/bin/python" - "$RESOLVED_JSON" <<'PYCODE'
+import json
+import sys
+libs = json.load(open(sys.argv[1]))['cppLibs']
+if not ({'suitesparse-static', 'suitesparse', 'libumfpack-static'} & set(libs)):
+    sys.exit('SuiteSparse/UMFPACK is required for the source build but unavailable on the selected channel')
+print(' '.join(libs))
+PYCODE
+)"
+OCTAVE_BUILD_CHANNELS=(-c "$OCTAVE_CHANNEL" -c "$CONDA_CHANNEL")
+if [[ " $CPP_LIBS " != *" fftw "* && " $CPP_LIBS " != *" fftw-static "* ]]; then
+  echo "==> Building double and single precision FFTW for WebAssembly ..."
+  "$TOOLS_PREFIX/bin/rattler-build" build \
+    --recipe "$ROOT_DIR/recipes/fftw-static/recipe.yaml" \
+    --variant-config "$VARIANT_YAML" \
+    --target-platform emscripten-wasm32 \
+    -c "$OCTAVE_CHANNEL" -c "$CONDA_CHANNEL" \
+    --output-dir "$LOCAL_CHANNEL"
+  CPP_LIBS="$CPP_LIBS fftw-static"
+  OCTAVE_BUILD_CHANNELS=(-c "file://$LOCAL_CHANNEL" "${OCTAVE_BUILD_CHANNELS[@]}")
+fi
 # shellcheck disable=SC2086
 "$TOOLS_PREFIX/bin/python" "$ROOT_DIR/scripts/patch-octave-recipe.py" \
   --recipe-dir "$OCTAVE_RECIPE_DIR" \
@@ -63,8 +83,7 @@ echo "==> Compiling feature-complete GNU Octave (emscripten-wasm32) via rattler-
   --recipe "$OCTAVE_RECIPE_YAML" \
   --variant-config "$VARIANT_YAML" \
   --target-platform emscripten-wasm32 \
-  -c "$OCTAVE_CHANNEL" \
-  -c "$CONDA_CHANNEL" \
+  "${OCTAVE_BUILD_CHANNELS[@]}" \
   --output-dir "$LOCAL_CHANNEL"
 
 # 5. Recompile xeus-octave against the newly built feature-complete liboctave
