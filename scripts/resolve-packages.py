@@ -16,7 +16,6 @@ FULL_CPP_LIBS = [
     "sundials",
     "suitesparse",
     "arpack",
-    "pcre2",
     "openblas",
     "zlib",
     "bzip2",

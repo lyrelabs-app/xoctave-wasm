@@ -13,5 +13,4 @@ dependencies:
   - sundials
   - suitesparse
   - arpack
-  - pcre2
   - openblas

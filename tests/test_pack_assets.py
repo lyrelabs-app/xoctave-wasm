@@ -67,9 +67,10 @@ class BuildScriptsTests(unittest.TestCase):
             self.assertEqual(out_dir.stat().st_ino, inode_before)
 
     def test_resolves_cpp_libs_and_forge_packages_from_repodata(self):
-        available = {"xeus-octave", "octave", "fftw", "hdf5", "octave-signal", "octave-control", "numpy"}
+        available = {"xeus-octave", "octave", "fftw", "hdf5", "pcre2", "octave-signal", "octave-control", "numpy"}
         res = resolver.resolve_spec_lists(available, include_forge=True, extra_packages=["octave-image"])
         self.assertEqual(res["cppLibs"], ["fftw", "hdf5"])
+        self.assertNotIn("pcre2", res["installSpecs"])
         self.assertEqual(res["forgePackages"], ["octave-control", "octave-signal"])
         self.assertEqual(
             res["installSpecs"],

@@ -17,7 +17,6 @@ CONFIGURE_ENABLE_FLAGS = {
     "sundials": ["--with-sundials_ida", "--with-sundials_nvecserial"],
     "suitesparse": ["--with-suitesparse"],
     "arpack": ["--with-arpack"],
-    "pcre2": ["--with-pcre2"],
 }
 
 
