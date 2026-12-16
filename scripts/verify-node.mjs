@@ -2,10 +2,10 @@
 // Stage 1 verification: runs emscripten-wasm32 octave-cli directly in Node.js.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { existsSync } from 'node:fs';
+import { existsSync, realpathSync } from 'node:fs';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 
 const prefix = resolve(process.argv[2] || 'build-work/envs/xeus-octave');
 const octaveCli = [join(prefix, 'bin/octave-cli'), join(prefix, 'bin/octave-cli.js')].find((p) =>
@@ -15,6 +15,13 @@ if (!octaveCli) {
     console.log(`Note: ${prefix}/bin/octave-cli not found; skipping Node CLI check.`);
     process.exit(0);
 }
+
+const resolvedCli = realpathSync(octaveCli);
+const cliDir = dirname(resolvedCli);
+
+// Ensure Node treats extensionless Emscripten binaries (e.g. octave-cli-11.3.0) as CommonJS
+// even when invoked inside a repository whose root package.json sets "type": "module".
+await writeFile(join(cliDir, 'package.json'), '{"type":"commonjs"}\n');
 
 const work = await mkdtemp(join(tmpdir(), 'xoctave-node-'));
 try {
@@ -57,7 +64,8 @@ printf('NODE_OCTAVE_WASM_PASS y5=%.5f\\n', st(1));
 `,
     );
 
-    const res = spawnSync(process.execPath, [octaveCli, smokePath], {
+    console.log(`Running Node.js WASM smoke test with ${resolvedCli} ...`);
+    const res = spawnSync(process.execPath, [resolvedCli, smokePath], {
         cwd: work,
         env: { ...process.env, OCTAVE_HOME: prefix },
         encoding: 'utf8',

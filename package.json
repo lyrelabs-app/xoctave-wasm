@@ -9,7 +9,6 @@
     "url": "git+https://github.com/lyrelabs-app/xoctave-wasm.git"
   },
   "homepage": "https://lyrelabs-app.github.io/xoctave-wasm/",
-  "type": "module",
   "scripts": {
     "build": "bash scripts/build.sh",
     "build:docker": "docker build -f build/Dockerfile -t xoctave-wasm-builder . && docker run --rm -v \"$(pwd)/dist-pages:/out/dist-pages\" -v \"$(pwd)/dist-wasm:/out/dist-wasm\" xoctave-wasm-builder",

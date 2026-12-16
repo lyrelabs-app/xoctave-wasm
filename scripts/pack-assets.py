@@ -85,13 +85,18 @@ def pack_assets(wasm_prefix: Path, lite_dir: Path, out_dir: Path, channel: str) 
         shutil.copy2(src, dest)
         copied_rel.append(f"package/{rel.as_posix()}")
 
-    for cli_name in ("octave-cli", "octave-cli.js", "octave-cli.wasm"):
-        cli_src = wasm_prefix / "bin" / cli_name
-        if cli_src.is_file():
-            dest = pkg_dir / "cli" / cli_name
-            dest.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(cli_src, dest)
-            copied_rel.append(f"package/cli/{cli_name}")
+    bin_dir = wasm_prefix / "bin"
+    if bin_dir.is_dir():
+        cli_files = sorted(p for p in bin_dir.glob("octave-cli*") if p.is_file())
+        if cli_files:
+            cli_dir = pkg_dir / "cli"
+            cli_dir.mkdir(parents=True, exist_ok=True)
+            for cli_src in cli_files:
+                dest = cli_dir / cli_src.name
+                shutil.copy2(cli_src, dest, follow_symlinks=True)
+                copied_rel.append(f"package/cli/{cli_src.name}")
+            (cli_dir / "package.json").write_text('{"type":"commonjs"}\n', encoding="utf-8")
+            copied_rel.append("package/cli/package.json")
 
     lock = collect_conda_lock(wasm_prefix, channel)
     (pkg_dir / "octave-lock.json").write_text(json.dumps(lock, indent=2) + "\n", encoding="utf-8")
