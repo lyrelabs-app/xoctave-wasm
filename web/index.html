@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="description" content="Run genuine GNU Octave in your browser using WebAssembly (emscripten-forge/6x + xeus-octave)">
+    <title>xoctave-wasm — GNU Octave in WebAssembly</title>
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%2325b3eb'/%3E%3Ctext x='16' y='22' font-size='18' text-anchor='middle' fill='white' font-family='monospace'%3EO%3C/text%3E%3C/svg%3E">
+    <link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+    <header>
+        <h1>xoctave-wasm</h1>
+        <p>Run genuine GNU Octave (MATLAB-compatible <code>.m</code> scripts, OpenBLAS/LAPACK, <code>ode45</code>, <code>fft</code>, and interactive plots) directly in your browser via WebAssembly.</p>
+        <div class="links">
+            <a href="https://github.com/lyrelabs-app/xoctave-wasm" target="_blank" rel="noopener noreferrer">GitHub</a>
+            <a href="https://github.com/lyrelabs-app/xoctave-wasm/releases" target="_blank" rel="noopener noreferrer">Releases</a>
+            <a href="./app/lab/index.html" target="_blank" rel="noopener noreferrer">Full JupyterLab</a>
+            <a href="./app/repl/index.html?kernel=xoctave&amp;toolbar=1" target="_blank" rel="noopener noreferrer">Live Octave REPL</a>
+            <a href="./wasm/runtime-assets.json" target="_blank" rel="noopener noreferrer">SHA-256 Manifest</a>
+        </div>
+    </header>
+
+    <main>
+        <section class="card">
+            <div class="toolbar">
+                <div class="tabs" role="tablist" aria-label="GNU Octave Examples">
+                    <button class="tab active" type="button" data-url="./app/notebooks/index.html?path=01_linear_algebra.ipynb">1. Linear Algebra &amp; Eig</button>
+                    <button class="tab" type="button" data-url="./app/notebooks/index.html?path=02_ode45_mass_spring.ipynb">2. ODE45 + Plot</button>
+                    <button class="tab" type="button" data-url="./app/notebooks/index.html?path=03_fft_spectrum.ipynb">3. FFT Spectrum</button>
+                    <button class="tab" type="button" data-url="./app/notebooks/index.html?path=04_closed_loop_pid.ipynb">4. Multi-file PID + RK4</button>
+                    <button class="tab" type="button" data-url="./app/repl/index.html?kernel=xoctave&amp;toolbar=1">Live Octave REPL</button>
+                </div>
+                <a id="popout-link" href="./app/notebooks/index.html?path=01_linear_algebra.ipynb" target="_blank" rel="noopener noreferrer" style="font-size:0.86rem;font-weight:600;color:#0284c7;text-decoration:none;">Open tab full screen ↗</a>
+            </div>
+            <div id="meta-bar" class="meta-bar">
+                <span id="meta-status">Loading bundled GNU Octave WASM manifest...</span>
+                <span id="meta-size"></span>
+            </div>
+        </section>
+
+        <section class="frame-wrap">
+            <iframe id="playground-frame" title="GNU Octave WebAssembly Playground" src="./app/notebooks/index.html?path=01_linear_algebra.ipynb"></iframe>
+        </section>
+
+        <section class="card grid-info">
+            <div>
+                <h3>Genuine GNU Octave</h3>
+                <p>Built from <code>emscripten-forge/6x</code> (<code>octave</code> + <code>xeus-octave</code>) with Emscripten dynamic linking for OpenBLAS, LAPACK, and Octave standard libraries.</p>
+            </div>
+            <div>
+                <h3>100% Client-Side</h3>
+                <p>All WebAssembly modules and packed standard libraries are served statically with this page and execute inside a browser Web Worker with no backend server.</p>
+            </div>
+            <div>
+                <h3>SHA-256 Verified Releases</h3>
+                <p>Tagged releases publish <code>xoctave-wasm-assets.tar.gz</code>, <code>runtime-assets.json</code>, <code>octave-lock.json</code>, and <code>SHA256SUMS</code> for reproducible embedding.</p>
+            </div>
+        </section>
+    </main>
+
+    <footer>
+        <p>GNU Octave (GPL-3.0-or-later) · Packaged via emscripten-forge &amp; jupyterlite-xeus</p>
+    </footer>
+
+    <script type="module" src="./app.js"></script>
+</body>
+</html>

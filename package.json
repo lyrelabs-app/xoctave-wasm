@@ -1,0 +1,38 @@
+{
+  "name": "xoctave-wasm",
+  "version": "0.1.0",
+  "description": "Run genuine GNU Octave in the browser using WebAssembly (emscripten-forge/6x + xeus-octave)",
+  "author": "Fares Abawi <fares@abawi.me> (https://abawi.me)",
+  "license": "GPL-3.0-or-later",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/lyrelabs-app/xoctave-wasm.git"
+  },
+  "homepage": "https://lyrelabs-app.github.io/xoctave-wasm/",
+  "type": "module",
+  "scripts": {
+    "build": "bash scripts/build.sh",
+    "build:docker": "docker build -f build/Dockerfile -t xoctave-wasm-builder . && docker run --rm -v \"$(pwd)/dist-pages:/out/dist-pages\" -v \"$(pwd)/dist-wasm:/out/dist-wasm\" xoctave-wasm-builder",
+    "serve": "python3 scripts/serve.py --dir dist-pages --port 8184",
+    "test": "python3 -m unittest discover -s tests -p \"test_*.py\" -v",
+    "test:node": "node scripts/verify-node.mjs build-work/envs/xeus-octave",
+    "test:browser": "node tests/browser-smoke.mjs dist-pages test-artifacts"
+  },
+  "keywords": [
+    "octave",
+    "gnu-octave",
+    "matlab",
+    "xeus-octave",
+    "jupyterlite",
+    "emscripten-forge",
+    "wasm",
+    "webassembly",
+    "browser"
+  ],
+  "devDependencies": {
+    "playwright": "^1.52.0"
+  },
+  "engines": {
+    "node": ">=22.0.0"
+  }
+}

@@ -1,0 +1,10 @@
+node_modules/
+build-work/
+dist-pages/
+dist-wasm/
+test-artifacts/
+*.tar.gz
+SHA256SUMS
+*.log
+.DS_Store
+__pycache__/

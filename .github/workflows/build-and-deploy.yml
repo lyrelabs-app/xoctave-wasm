@@ -1,0 +1,114 @@
+name: Build, Verify & Deploy xoctave-wasm
+
+on:
+  push:
+    branches: [ main ]
+    tags: [ 'v*' ]
+  workflow_dispatch:
+    inputs:
+      octave_channel:
+        description: 'emscripten-forge channel URL'
+        default: 'https://prefix.dev/emscripten-forge/6x'
+      extra_packages:
+        description: 'Optional extra emscripten-forge packages (space-separated)'
+        default: ''
+
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+
+concurrency:
+  group: 'xoctave-wasm-pages'
+  cancel-in-progress: false
+
+jobs:
+  build-and-verify:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Cache host JupyterLite builder environment
+        uses: actions/cache@v4
+        with:
+          path: |
+            build-work/bin
+            build-work/envs/xeus-lite-host
+          key: xoctave-host-v1-${{ runner.os }}-${{ hashFiles('scripts/build.sh') }}
+
+      - name: Unit test asset packer
+        run: python3 -m unittest discover -s tests -p "test_*.py" -v
+
+      - name: Build xoctave-wasm & GitHub Pages site
+        env:
+          OCTAVE_CHANNEL: ${{ github.event.inputs.octave_channel || 'https://prefix.dev/emscripten-forge/6x' }}
+          EXTRA_PACKAGES: ${{ github.event.inputs.extra_packages || '' }}
+        run: bash scripts/build.sh
+
+      - name: Stage 1 Verification — Live GNU Octave WASM in Node.js
+        run: node scripts/verify-node.mjs build-work/envs/xeus-octave
+
+      - name: Install Playwright Chromium
+        run: |
+          npm install
+          npx playwright install --with-deps chromium
+
+      - name: Stage 2 Verification — Headless Chromium notebook & REPL smoke test
+        run: node tests/browser-smoke.mjs dist-pages test-artifacts
+
+      - name: Package release archive & SHA256SUMS
+        run: |
+          tar -czf xoctave-wasm-assets.tar.gz -C dist-wasm .
+          sha256sum xoctave-wasm-assets.tar.gz > SHA256SUMS
+          cat SHA256SUMS
+
+      - name: Upload browser smoke screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: browser-smoke-screenshots
+          path: test-artifacts/
+          if-no-files-found: ignore
+
+      - name: Upload standalone WASM bundle artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: xoctave-wasm-assets
+          path: |
+            xoctave-wasm-assets.tar.gz
+            SHA256SUMS
+            dist-wasm/runtime-assets.json
+            dist-wasm/package/octave-lock.json
+
+      - name: Upload GitHub Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: ./dist-pages
+
+      - name: Publish GitHub Release on version tags
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            xoctave-wasm-assets.tar.gz
+            SHA256SUMS
+            dist-wasm/runtime-assets.json
+            dist-wasm/package/octave-lock.json
+
+  deploy:
+    if: github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch'
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-latest
+    needs: build-and-verify
+    steps:
+      - name: Deploy verified site to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
