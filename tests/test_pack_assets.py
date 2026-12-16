@@ -3,6 +3,8 @@
 import hashlib
 import importlib.util
 import json
+import shutil
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
@@ -99,6 +101,90 @@ class BuildScriptsTests(unittest.TestCase):
             self.assertIn("--with-fftw3f", sh_out)
             self.assertIn("--with-hdf5", sh_out)
             self.assertIn("--enable-dl", sh_out)
+
+    def test_adds_missing_run_requirements_before_run_exports(self):
+        upstream = (
+            "requirements:\n"
+            "  build:\n  - make\n"
+            "  host:\n  - arpack-static\n  - hdf5 >=1.14\n"
+            "  run_exports:\n  - ${{ pin_subpackage('octave') }}\n"
+            "tests:\n- script: generic-testing\n"
+            "  requirements:\n    run:\n    - hdf5\n"
+        )
+        expected = upstream.replace(
+            "  host:\n", "  host:\n  - fftw\n"
+        ).replace("  run_exports:\n", "  run:\n  - fftw\n  - hdf5\n  run_exports:\n")
+        patched = patcher.add_runtime_requirements(upstream, ["fftw", "hdf5"])
+        self.assertEqual(patched, expected)
+        self.assertEqual(patcher.add_runtime_requirements(patched, ["fftw", "hdf5"]), patched)
+
+    def test_host_and_run_requirements_are_independent(self):
+        upstream = (
+            "requirements:\n  host:\n    - openblas\n"
+            "  run:\n    - hdf5 >=1.14\n"
+            "  run_exports:\n    - octave\n"
+        )
+        expected = upstream.replace("  host:\n", "  host:\n    - hdf5\n")
+        self.assertEqual(patcher.add_runtime_requirements(upstream, ["hdf5"]), expected)
+        upstream = upstream.replace("    - openblas", "    - hdf5").replace("    - hdf5 >=1.14", "    - openblas")
+        expected = upstream.replace("  run:\n", "  run:\n    - hdf5\n")
+        self.assertEqual(patcher.add_runtime_requirements(upstream, ["hdf5"]), expected)
+
+    @unittest.skipUnless(shutil.which("node"), "Node.js is required for CLI loader tests")
+    def test_cli_loader_resolves_relocated_octave_and_dependency_libraries(self):
+        with tempfile.TemporaryDirectory(prefix="octave relocation ") as tmp:
+            base = Path(tmp)
+            recipe = base / "recipe"
+            recipe.mkdir()
+            (recipe / "recipe.yaml").write_text("requirements:\n  host:\n  - arpack-static\n")
+            build = recipe / "build.sh"
+            build.write_text("emconfigure ../configure --without-hdf5 --disable-dl\n")
+            pre = recipe / "pre.js"
+            pre.write_text(
+                "var Module = {\n"
+                "  locateFile(path, prefix) {\n"
+                "    if (path.endsWith('.so'))\n"
+                "      return prefix + '../lib/octave/${PKG_VERSION}/' + path;\n"
+                "    return prefix + path;\n"
+                "  },\n  preRun: [() => {}]\n};\n"
+            )
+            patcher.patch_recipe_dir(recipe, ["hdf5"])
+            snapshot = {p.name: p.read_text() for p in recipe.iterdir()}
+            patcher.patch_recipe_dir(recipe, ["hdf5"])
+            self.assertEqual({p.name: p.read_text() for p in recipe.iterdir()}, snapshot)
+            self.assertIn("../configure --with-hdf5 --enable-dl", build.read_text())
+            self.assertNotIn("--without-hdf5", build.read_text())
+
+            prefix = base / "test_run_env"
+            bin_dir = prefix / "bin"
+            bin_dir.mkdir(parents=True)
+            lib_dir = prefix / "lib"
+            octave_dir = lib_dir / "octave" / "11.3.0"
+            octave_dir.mkdir(parents=True)
+            for name in ("liboctave.so", "liboctinterp.so", "liboctmex.so"):
+                (octave_dir / name).touch()
+            for name in ("libhdf5.so", "libfftw3.so", "libglpk.so"):
+                (lib_dir / name).touch()
+            script = bin_dir / "loader.cjs"
+            script.write_text(pre.read_text().replace("${PKG_VERSION}", "11.3.0") + """
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const prefix = __dirname + '/';
+for (const name of ['liboctave.so', 'liboctinterp.so', 'liboctmex.so']) {
+  const located = Module.locateFile(name, prefix);
+  assert.equal(path.resolve(located), path.resolve(prefix, '../lib/octave/11.3.0', name));
+  assert.ok(fs.existsSync(located));
+}
+for (const name of ['libhdf5.so', 'libfftw3.so', 'libglpk.so']) {
+  const located = Module.locateFile(name, prefix);
+  assert.equal(path.resolve(located), path.resolve(prefix, '../lib', name));
+  assert.ok(fs.existsSync(located));
+}
+assert.equal(Module.locateFile('octave-cli.wasm', prefix), prefix + 'octave-cli.wasm');
+assert.equal(Module.preRun.length, 1);
+""")
+            subprocess.run(["node", str(script)], check=True, cwd=base)
 
 
 if __name__ == "__main__":
