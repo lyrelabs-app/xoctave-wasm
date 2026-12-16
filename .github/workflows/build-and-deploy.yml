@@ -104,10 +104,52 @@ jobs:
         with:
           path: ./dist-pages
 
-      - name: Publish GitHub Release on version tags
-        if: startsWith(github.ref, 'refs/tags/v')
+      - name: Resolve release version
+        id: release
+        if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')
+        run: |
+          python3 - <<'PYTHON'
+          import json
+          import os
+          import re
+          from pathlib import Path
+
+          manifest = json.loads(Path("dist-wasm/runtime-assets.json").read_text())
+          lock = json.loads(Path("dist-wasm/package/octave-lock.json").read_text())
+          version = manifest["octaveVersion"]
+          bundle = manifest["version"]
+          if not re.fullmatch(r"[0-9]+(?:\.[0-9]+)+(?:[-.][A-Za-z0-9]+)*", version):
+              raise SystemExit(f"Invalid Octave version: {version!r}")
+          if not re.fullmatch(re.escape(version) + r"-wasm[0-9]+", bundle):
+              raise SystemExit(f"Invalid WASM bundle version: {bundle!r}")
+          if lock["info"]["octave"] != version or lock["info"]["wasmBundleVersion"] != bundle:
+              raise SystemExit("Octave release metadata does not match the lock file")
+          ref = os.environ["GITHUB_REF"]
+          run = os.environ["GITHUB_RUN_ID"]
+          attempt = os.environ["GITHUB_RUN_ATTEMPT"]
+          if ref.startswith("refs/tags/v"):
+              tag = ref.removeprefix("refs/tags/")
+          else:
+              tag = f"octave-{bundle}-{run}-{attempt}"
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
+              print(f"tag={tag}", file=output)
+              print(f"name=GNU Octave {version} WASM ({bundle}, build {run}.{attempt})", file=output)
+              print(f"version={version}", file=output)
+          PYTHON
+
+      - name: Publish verified GitHub Release
+        if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
+          tag_name: ${{ steps.release.outputs.tag }}
+          name: ${{ steps.release.outputs.name }}
+          target_commitish: ${{ github.sha }}
+          fail_on_unmatched_files: true
+          body: |
+            GNU Octave ${{ steps.release.outputs.version }} compiled to WebAssembly.
+
+            Node.js and Chromium verification passed.
+            [Build and verification logs](${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }})
           files: |
             xoctave-wasm-assets.tar.gz
             SHA256SUMS
