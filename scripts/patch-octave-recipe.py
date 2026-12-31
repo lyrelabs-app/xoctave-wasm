@@ -210,6 +210,19 @@ def patch_recipe_dir(recipe_dir: Path, available_cpp_libs: list[str]) -> dict:
             yaml_text = yaml_text.replace('  - node ${PREFIX}/bin/octave-cli --help\n', '  - node ${PREFIX}/bin/octave-cli --help\n' + sparse_test, 1)
             recipe_yaml.write_text(yaml_text, encoding="utf-8")
 
+    # The CLI symlink resolves to octave-cli-X.Y.Z. Node 26 treats the final
+    # version component as an unknown module extension. Keep the test entry
+    # beside the Wasm and data files, with the Emscripten loader's module type.
+    cli = '${PREFIX}/bin/octave-cli'
+    command = f'  - node {cli} '
+    if command in yaml_text:
+        yaml_text = yaml_text.replace(command, f'  - node {cli}.cjs ')
+        yaml_text = yaml_text.replace(
+            f'  - node {cli}.cjs ',
+            f'  - cp -L {cli} {cli}.cjs\n  - node {cli}.cjs ', 1,
+        )
+        recipe_yaml.write_text(yaml_text, encoding="utf-8")
+
     summary = {"addedLibraries": libs_to_add, "addedConfigureFlags": enabled_flags}
     print(f"Patched Octave recipe in {recipe_dir}: {json.dumps(summary)}")
     return summary
