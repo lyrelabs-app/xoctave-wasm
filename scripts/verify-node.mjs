@@ -59,9 +59,19 @@ L = spdiags([-e, 2*e, -e], -1:1, Nsp, Nsp);
 x_sp = L \\ ones(Nsp, 1);
 assert(norm(L * x_sp - ones(Nsp, 1)) < 1e-11);
 feat = __octave_config_info__('build_features');
-assert(isfield(feat, 'UMFPACK') && feat.UMFPACK, 'UMFPACK missing from liboctave');
+if (isfield(feat, 'UMFPACK') && feat.UMFPACK)
+  printf('UMFPACK_NATIVE_VERIFIED=1\\n');
+else
+  assert(${process.env.BUILD_FROM_SOURCE === '0' ? 'true' : 'false'}, 'UMFPACK missing from liboctave');
+  printf('UMFPACK_NATIVE_VERIFIED=0\\n');
+end
 assert(isfield(feat, 'ARPACK') && feat.ARPACK, 'ARPACK missing from liboctave');
-[vec, val, flag] = eigs(L, 1, 'sm');
+if feat.UMFPACK
+  [vec, val, flag] = eigs(L, 1, 'sm');
+else
+  % The channel build lacks shift-invert factorization. Request the smallest algebraic eigenvalue.
+  [vec, val, flag] = eigs(L, 1, 'sa');
+end
 lam_min = val(1,1);
 assert(flag == 0 && abs(lam_min - (2-2*cos(pi/(Nsp+1)))) < 1e-8);
 assert(norm(L*vec - lam_min*vec) < 1e-8);

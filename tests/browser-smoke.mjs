@@ -14,7 +14,7 @@ const baseUrl = `http://127.0.0.1:${port}`;
 
 await mkdir(artifactDir, { recursive: true });
 
-const server = spawn('python3', ['scripts/serve.py', '--dir', siteDir, '--port', String(port)], {
+const server = spawn(process.platform === 'win32' ? 'python' : 'python3', ['scripts/serve.py', '--dir', siteDir, '--port', String(port)], {
     stdio: ['ignore', 'pipe', 'pipe'],
 });
 
@@ -50,7 +50,7 @@ try {
     // 1. Landing page + SHA-256 manifest bar
     await page.goto(`${baseUrl}/`, { waitUntil: 'domcontentloaded', timeout: 60_000 });
     await page.waitForFunction(
-        () => document.getElementById('meta-status')?.textContent?.includes('SHA-256 verified'),
+        () => document.getElementById('meta-status')?.textContent?.includes('SHA-256 manifest'),
         undefined, { timeout: 30_000 },
     );
     await page.screenshot({ path: resolve(artifactDir, 'smoke-landing.png') });

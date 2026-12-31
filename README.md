@@ -1,96 +1,63 @@
 # xoctave-wasm
 
-Run GNU Octave in the browser using WebAssembly, built with [emscripten-forge](https://prefix.dev/channels/emscripten-forge-6x), [xeus-octave](https://github.com/jupyter-xeus/xeus-octave), and [JupyterLite](https://jupyterlite.readthedocs.io/).
+Run GNU Octave in a JupyterLite notebook or console. The browser kernel uses [xeus-octave](https://github.com/jupyter-xeus/xeus-octave) and packages from [emscripten-forge](https://prefix.dev/channels/emscripten-forge-6x).
 
-[![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](https://www.gnu.org/licenses/gpl-3.0)
+[Open the examples](https://lyrelabs-app.github.io/xoctave-wasm/) · [Download a release](https://github.com/lyrelabs-app/xoctave-wasm/releases)
 
-[Live Demo](https://lyrelabs-app.github.io/xoctave-wasm/) | [Releases & Prebuilt WASM Assets](https://github.com/lyrelabs-app/xoctave-wasm/releases)
+## Build profiles
 
-## Features
+Use `npm run build` to compile the numerical libraries from source. Use `npm run build:channel` for a prebuilt kernel. The libraries available in the channel depend on the selected release. For example, the 11.3.0 channel package provides ARPACK and FFTW but lacks UMFPACK. For that package, use `eigs(L, 1, 'sa')` to find the smallest eigenvalue of a real symmetric matrix without shift-invert factorization.
 
-- **Full C++ and Fortran Numerical Stack**: Compiles GNU Octave (`liboctave` and `liboctinterp`) with OpenBLAS, LAPACK, FFTW3 (`fftw` double and single precision), SuiteSparse, ARPACK, Qrupdate, GLPK, Qhull, HDF5, SUNDIALS IDA, PCRE2, and dynamic `.oct` module loading
-- **Octave Forge Packages**: Discovers and bundles compiled `octave-*` C++ Forge packages from `emscripten-forge/6x` alongside core libraries
-- **Client-Side Execution**: Runs inside browser Web Workers and deploys as static files on GitHub Pages, Cloudflare Pages, S3, or any static HTTP server
-- **Interactive Notebooks & Live REPL**: Ships with runnable linear algebra, `ode45`/`ode15s`, `fft`, C++ library diagnostics, multi-file `.m` workspace examples, and an embedded `xoctave` REPL console
-- **Standalone Asset Bundle**: Exports `xoctave-wasm-assets.tar.gz`, `runtime-assets.json` (SHA-256 manifest), `package/octave-lock.json`, and `SHA256SUMS` for downstream applications
-- **Automated Verification**: CI verifies the compiled runtime in Node.js (`octave-cli`) and headless Chromium (Playwright) before publishing releases or deploying GitHub Pages
+`npm run build:matrix` adds the selected kernels to `dist-wasm/package/catalog.json`. Each additional kernel has its own manifest and checksums. A version request requires matching packages in the selected channel. The legacy 7.2 entry contains metadata only.
 
-## Using Prebuilt Assets
-
-Download the latest WebAssembly bundle from GitHub Releases:
+## Download Assets
 
 ```bash
-mkdir -p xoctave-wasm-assets
-curl -fsSLO https://github.com/lyrelabs-app/xoctave-wasm/releases/latest/download/xoctave-wasm-assets.tar.gz
-curl -fsSLO https://github.com/lyrelabs-app/xoctave-wasm/releases/latest/download/SHA256SUMS
-sha256sum -c SHA256SUMS
-tar -xzf xoctave-wasm-assets.tar.gz -C xoctave-wasm-assets
+# Download to default location (./public/core/xoctave)
+npx xoctave-wasm download-assets
+
+# Or specify custom destination
+npx xoctave-wasm download-assets ./static/wasm
 ```
 
-Bundle layout:
+## Usage (Runner API)
 
-```text
-xoctave-wasm-assets/
-├── runtime-assets.json        # SHA-256 digest and byte-size inventory for every file
-└── package/
-    ├── octave-lock.json       # Installed package versions, URLs & licenses
-    ├── cli/                   # Node.js octave-cli WASM runner
-    └── ...                    # empack-packed xoctave.js, xoctave.wasm, and side modules
+```js
+import { OctaveRunner, XOctave } from 'xoctave-wasm';
+
+// Default engineMode ('xoctave') selects the current feature-complete xoctave build
+const runner = new OctaveRunner({ basePath: './wasm' });
+await runner.initialize(true);
+
+const octave = new XOctave(runner);
+iframe.src = octave.notebookUrl('01_linear_algebra.ipynb');
+// Or live REPL:
+// iframe.src = octave.replUrl();
 ```
 
 ## Building from Source
 
-### Using Docker
-
 ```bash
-make build-docker
-make serve
+# Default backward-compatible full build (Docker or local)
+make build-docker   # or: make build
+make test
+make test-node
+
+# Optional multi-version matrix build (keeps current xoctave as default)
+make build-matrix
+
+# Run the GitHub Pages example locally
+npm run pages-example
 # Open http://127.0.0.1:8184
 ```
 
-### Local Build (Linux / macOS)
-
-Installs `micromamba` into `build-work/` if not present on `PATH`:
-
-```bash
-make build
-make test
-make test-node
-make serve
-```
-
-By default, `make build` compiles GNU Octave and `xeus-octave` from `emscripten-forge/recipes` with FFTW3, HDF5, GLPK, Qhull, Qrupdate, SUNDIALS, SuiteSparse, ARPACK, and PCRE2 enabled, then installs available `octave-*` Forge packages from `emscripten-forge/6x`. To assemble directly from prebuilt channel binaries without recompiling Octave:
-
-```bash
-make build-channel
-```
-
-### Adding Extra Octave Packages
-
-Pass additional `emscripten-forge` packages via `EXTRA_PACKAGES` or the GitHub Actions workflow dispatch input:
-
-```bash
-EXTRA_PACKAGES="octave-image" make build
-```
-
 ## Browser Verification
-
-Run the headless Playwright Chromium check executed by GitHub Actions:
 
 ```bash
 npm install
 npx playwright install --with-deps chromium
 make test-browser
 ```
-
-This starts `scripts/serve.py`, loads the landing page, verifies `runtime-assets.json`, verifies the live `xoctave` REPL route, executes `01_linear_algebra.ipynb` and `03_fft_spectrum.ipynb` inside Chromium, checks numerical outputs, and saves screenshots in `test-artifacts/`.
-
-## Deploying to GitHub Pages
-
-1. Push this repository to GitHub (`main` branch).
-2. Open **Settings → Pages → Build and deployment → Source** and choose **GitHub Actions**.
-3. Push to `main` or trigger **Build, Verify & Deploy xoctave-wasm** from the **Actions** tab.
-4. Push a version tag (e.g. `git tag v0.1.0 && git push --tags`) to publish `xoctave-wasm-assets.tar.gz`, `runtime-assets.json`, `octave-lock.json`, and `SHA256SUMS` to GitHub Releases.
 
 ## License
 

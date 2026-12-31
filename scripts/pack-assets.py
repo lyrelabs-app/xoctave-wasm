@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import os
 import json
 import shutil
 from pathlib import Path
@@ -19,7 +20,11 @@ def sha256_file(path: Path) -> tuple[int, str]:
     return total, h.hexdigest()
 
 
-def collect_conda_lock(wasm_prefix: Path, channel: str) -> dict:
+PACKAGE_VERSION = "0.2.0"
+DEFAULT_BUNDLE_REV = 2
+
+
+def collect_conda_lock(wasm_prefix: Path, channel: str, bundle_rev: int = DEFAULT_BUNDLE_REV) -> dict:
     packages = {}
     meta_dir = wasm_prefix / "conda-meta"
     if meta_dir.is_dir():
@@ -45,7 +50,8 @@ def collect_conda_lock(wasm_prefix: Path, channel: str) -> dict:
             "xeusOctave": xeus_ver,
             "platform": "emscripten-wasm32",
             "channel": channel,
-            "wasmBundleVersion": f"{octave_ver}-wasm1",
+            "packageVersion": PACKAGE_VERSION,
+            "wasmBundleVersion": f"{octave_ver}-wasm{bundle_rev}",
         },
         "packages": packages,
     }
@@ -63,7 +69,7 @@ def find_xeus_dir(lite_dir: Path) -> Path:
     raise FileNotFoundError(f"Could not find packed xeus-octave WASM files inside {lite_dir}")
 
 
-def pack_assets(wasm_prefix: Path, lite_dir: Path, out_dir: Path, channel: str) -> dict:
+def pack_assets(wasm_prefix: Path, lite_dir: Path, out_dir: Path, channel: str, bundle_rev: int | None = None, mode: str = "full") -> dict:
     out_dir.mkdir(parents=True, exist_ok=True)
     for child in out_dir.iterdir():
         if child.is_dir() and not child.is_symlink():
@@ -111,9 +117,32 @@ def pack_assets(wasm_prefix: Path, lite_dir: Path, out_dir: Path, channel: str) 
                 shutil.copy2(src, dest, follow_symlinks=True)
                 copied_rel.append(f"package/{rel.as_posix()}")
 
-    lock = collect_conda_lock(wasm_prefix, channel)
+    rev = int(os.environ.get("WASM_BUNDLE_REV", DEFAULT_BUNDLE_REV)) if bundle_rev is None else int(bundle_rev)
+    lock = collect_conda_lock(wasm_prefix, channel, bundle_rev=rev)
     (pkg_dir / "octave-lock.json").write_text(json.dumps(lock, indent=2) + "\n", encoding="utf-8")
     copied_rel.append("package/octave-lock.json")
+
+    catalog = {
+        "schemaVersion": 1,
+        "defaultProfileId": f"xoctave-current-{mode}",
+        "profiles": [
+            {
+                "id": f"xoctave-current-{mode}",
+                "spec": f"xoctave:{lock['info']['octave']}:{mode}",
+                "engine": "xoctave",
+                "label": f"GNU Octave {lock['info']['octave']} (xeus-octave {lock['info']['xeusOctave']})",
+                "octaveVersion": lock["info"]["octave"],
+                "xeusOctaveVersion": lock["info"]["xeusOctave"],
+                "buildMode": mode,
+                "channel": channel,
+                "appBasePath": "./app",
+                "isDefault": True,
+                "supportsJupyterLite": True,
+            }
+        ],
+    }
+    (pkg_dir / "catalog.json").write_text(json.dumps(catalog, indent=2) + "\n", encoding="utf-8")
+    copied_rel.append("package/catalog.json")
 
     files_manifest = {}
     total_bytes = 0
@@ -124,6 +153,7 @@ def pack_assets(wasm_prefix: Path, lite_dir: Path, out_dir: Path, channel: str) 
 
     manifest = {
         "version": lock["info"]["wasmBundleVersion"],
+        "packageVersion": PACKAGE_VERSION,
         "octaveVersion": lock["info"]["octave"],
         "xeusOctaveVersion": lock["info"]["xeusOctave"],
         "channel": channel,
@@ -141,14 +171,44 @@ def pack_assets(wasm_prefix: Path, lite_dir: Path, out_dir: Path, channel: str) 
     return manifest
 
 
+
+def register_extra_profiles(out_dir: Path, extra_profiles: list[dict]) -> dict:
+    """Merge additional built Octave version profiles into package/catalog.json & runtime-assets.json."""
+    pkg_dir = out_dir / "package"
+    cat_path = pkg_dir / "catalog.json"
+    catalog = json.loads(cat_path.read_text(encoding="utf-8"))
+    existing_ids = {p["id"] for p in catalog["profiles"]}
+    for prof in extra_profiles:
+        if prof["id"] not in existing_ids:
+            catalog["profiles"].append(prof)
+            existing_ids.add(prof["id"])
+    cat_path.write_text(json.dumps(catalog, indent=2) + "\n", encoding="utf-8")
+
+    manifest_path = out_dir / "runtime-assets.json"
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    nbytes, digest = sha256_file(cat_path)
+    manifest["files"]["package/catalog.json"] = {"bytes": nbytes, "hash": digest}
+    for file in sorted((out_dir / "profiles").rglob("*")):
+        if file.is_file():
+            size, digest = sha256_file(file)
+            manifest["files"][file.relative_to(out_dir).as_posix()] = {"bytes": size, "hash": digest}
+    manifest["fileCount"] = len(manifest["files"])
+    manifest["totalBytes"] = sum(ref["bytes"] for ref in manifest["files"].values())
+    manifest["profileCount"] = len(catalog["profiles"])
+    manifest_path.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+    return catalog
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--wasm-prefix", required=True, type=Path)
     parser.add_argument("--lite-dir", required=True, type=Path)
     parser.add_argument("--out-dir", required=True, type=Path)
     parser.add_argument("--channel", default="https://prefix.dev/emscripten-forge/6x")
+    parser.add_argument("--bundle-rev", type=int, default=None)
+    parser.add_argument("--mode", choices=("full", "channel"), default="full")
     args = parser.parse_args()
-    pack_assets(args.wasm_prefix, args.lite_dir, args.out_dir, args.channel)
+    pack_assets(args.wasm_prefix, args.lite_dir, args.out_dir, args.channel, bundle_rev=args.bundle_rev, mode=args.mode)
 
 
 if __name__ == "__main__":

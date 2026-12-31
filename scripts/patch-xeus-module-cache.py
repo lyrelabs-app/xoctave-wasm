@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Work around JupyterLite-Xeus 7.x Coincident module-cache and wait races."""
+"""Work around JupyterLite-Xeus 7.x and 8.0.0 Coincident module-cache and wait races."""
 from __future__ import annotations
 
 import argparse
@@ -12,7 +12,7 @@ from tempfile import NamedTemporaryFile
 # coincident.worker.ts. Coincident 1.x also JSON-serializes RPC results, so a
 # WebAssembly.Module cannot be returned through that transport. Comlink can
 # structured-clone the module and retains the upstream cache optimization.
-AFFECTED_VERSIONS = {"7.0.0", "7.1.0", "7.1.1", "7.1.2"}
+AFFECTED_VERSIONS = {"7.0.0", "7.1.0", "7.1.1", "7.1.2", "8.0.0"}
 CALL = re.compile(
     r"Promise\s*\.\s*resolve\s*\(\s*"
     r"(?P<rpc>this\s*\.\s*remoteKernel\s*\.\s*getWasmModule\s*\(\s*\))\s*\)"

@@ -1,20 +1,31 @@
 {
   "name": "xoctave-wasm",
-  "version": "0.1.0",
-  "description": "Run genuine GNU Octave in the browser using WebAssembly (emscripten-forge/6x + xeus-octave)",
+  "version": "0.2.0",
+  "description": "Run genuine GNU Octave in the browser using WebAssembly (emscripten-forge/6x + xeus-octave, multi-version profiles & Runner API)",
   "author": "Fares Abawi <fares@abawi.me> (https://abawi.me)",
   "license": "GPL-3.0-or-later",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.js"
+  },
+  "bin": {
+    "xoctave-wasm": "./scripts/download-assets.mjs"
+  },
   "repository": {
     "type": "git",
     "url": "git+https://github.com/lyrelabs-app/xoctave-wasm.git"
   },
   "homepage": "https://lyrelabs-app.github.io/xoctave-wasm/",
   "scripts": {
+    "download-assets": "node scripts/download-assets.mjs",
     "build": "bash scripts/build.sh",
-    "build:channel": "BUILD_FROM_SOURCE=0 bash scripts/build.sh",
-    "build:docker": "docker build -f build/Dockerfile -t xoctave-wasm-builder . && docker run --rm -v \"$(pwd)/dist-pages:/out/dist-pages\" -v \"$(pwd)/dist-wasm:/out/dist-wasm\" xoctave-wasm-builder",
-    "serve": "python3 scripts/serve.py --dir dist-pages --port 8184",
-    "test": "python3 -m unittest discover -s tests -p \"test_*.py\" -v",
+    "build:channel": "node scripts/build-profile.mjs scripts/build.sh BUILD_FROM_SOURCE 0",
+    "build:matrix": "node scripts/build-profile.mjs scripts/build-matrix.sh BUILD_PROFILES xoctave:current:full,xoctave:11.3:channel,octave-wasm:7.2.0:minimal",
+    "build:docker": "node scripts/build-docker.mjs",
+    "build:pages-example": "bash scripts/stage-pages.sh dist-wasm dist-pages",
+    "pages-example": "node scripts/python.mjs scripts/serve.py --dir dist-pages --port 8184",
+    "serve": "node scripts/python.mjs scripts/serve.py --dir dist-pages --port 8184",
+    "test": "node scripts/python.mjs -m unittest discover -s tests -p \"test_*.py\" -v",
     "test:node": "node scripts/verify-node.mjs build-work/envs/xeus-octave",
     "test:browser": "node tests/browser-smoke.mjs dist-pages test-artifacts"
   },

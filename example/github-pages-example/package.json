@@ -1,0 +1,9 @@
+{
+  "name": "xoctave-wasm-github-pages-example",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node ../../scripts/python.mjs ../../scripts/serve.py --dir ../../dist-pages --port 8184"
+  },
+  "version": "0.2.0"
+}

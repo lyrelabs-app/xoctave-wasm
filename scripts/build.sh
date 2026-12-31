@@ -13,6 +13,7 @@ CONDA_CHANNEL="${CONDA_CHANNEL:-https://prefix.dev/conda-forge}"
 BUILD_FROM_SOURCE="${BUILD_FROM_SOURCE:-1}"
 INCLUDE_FORGE_PACKAGES="${INCLUDE_FORGE_PACKAGES:-1}"
 EXTRA_PACKAGES="${EXTRA_PACKAGES:-}"
+WASM_BUNDLE_REV="${WASM_BUNDLE_REV:-2}"
 
 WASM_PREFIX="$WORK_DIR/envs/xeus-octave"
 HOST_PREFIX="$WORK_DIR/envs/xeus-lite-host"
@@ -73,6 +74,9 @@ echo "==> Installing feature-complete emscripten-wasm32 prefix at $WASM_PREFIX"
 rm -rf "$WASM_PREFIX"
 # shellcheck disable=SC2206
 WASM_SPECS=($INSTALL_LINE)
+if [[ "${OCTAVE_VERSION:-current}" != "current" ]]; then
+  WASM_SPECS+=("octave=${OCTAVE_VERSION}")
+fi
 
 "$MAMBA_BIN" create -y \
   --platform=emscripten-wasm32 \
@@ -83,7 +87,7 @@ WASM_SPECS=($INSTALL_LINE)
   "${WASM_SPECS[@]}"
 
 echo "==> Installed WASM packages:"
-"$MAMBA_BIN" list --prefix="$WASM_PREFIX"
+ls "$WASM_PREFIX/conda-meta"
 
 # 5. Create or reuse host JupyterLite builder environment
 if [[ ! -x "$HOST_PREFIX/bin/jupyter" ]]; then
@@ -121,16 +125,12 @@ echo "==> Packing standalone verified WASM bundle -> $OUT_WASM"
   --wasm-prefix "$WASM_PREFIX" \
   --lite-dir "$OUT_PAGES/app" \
   --out-dir "$OUT_WASM" \
-  --channel "$OCTAVE_CHANNEL"
+  --channel "$OCTAVE_CHANNEL" \
+  --bundle-rev "$WASM_BUNDLE_REV" \
+  --mode "$([[ "$BUILD_FROM_SOURCE" == 1 ]] && echo full || echo channel)"
 
-# 8. Stage static landing page & metadata into dist-pages/
-cp "$ROOT_DIR/web/index.html" "$OUT_PAGES/index.html"
-cp "$ROOT_DIR/web/styles.css" "$OUT_PAGES/styles.css"
-cp "$ROOT_DIR/web/app.js" "$OUT_PAGES/app.js"
-mkdir -p "$OUT_PAGES/wasm"
-cp "$OUT_WASM/runtime-assets.json" "$OUT_PAGES/wasm/runtime-assets.json"
-cp "$OUT_WASM/package/octave-lock.json" "$OUT_PAGES/wasm/octave-lock.json"
-touch "$OUT_PAGES/.nojekyll"
+# 8. Stage TeXlyre-aligned GitHub Pages example, SDK & metadata into dist-pages/
+bash "$ROOT_DIR/scripts/stage-pages.sh" "$OUT_WASM" "$OUT_PAGES"
 
 echo "==> Done."
 echo "    Pages site      : $OUT_PAGES"

@@ -61,7 +61,7 @@ class BuildScriptsTests(unittest.TestCase):
 
             self.assertEqual(manifest["octaveVersion"], "11.3.0")
             self.assertEqual(manifest["xeusOctaveVersion"], "0.7.0")
-            self.assertEqual(manifest["version"], "11.3.0-wasm1")
+            self.assertEqual(manifest["version"], "11.3.0-wasm2")
             ref = manifest["files"]["package/envs/xeus-octave/xoctave.wasm"]
             self.assertEqual(ref["bytes"], len(wasm_bytes))
             self.assertEqual(ref["hash"], hashlib.sha256(wasm_bytes).hexdigest())

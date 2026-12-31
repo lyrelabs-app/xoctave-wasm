@@ -8,3 +8,5 @@ SHA256SUMS
 *.log
 .DS_Store
 __pycache__/
+
+.jupyterlite.doit.db*
