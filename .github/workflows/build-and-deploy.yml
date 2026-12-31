@@ -21,8 +21,8 @@ on:
         description: 'Optional extra emscripten-forge packages (space-separated)'
         default: ''
       build_profiles:
-        description: 'Optional comma-separated multi-version profiles (default: xoctave:current:full)'
-        default: 'xoctave:current:full'
+        description: 'Comma-separated Octave build profiles'
+        default: 'xoctave:current:full,xoctave:11.3:channel'
       wasm_bundle_rev:
         description: 'WASM bundle revision number (default: 2 -> <octave>-wasm2)'
         default: '2'
@@ -66,7 +66,7 @@ jobs:
           BUILD_FROM_SOURCE: ${{ github.event.inputs.build_from_source || '1' }}
           INCLUDE_FORGE_PACKAGES: ${{ github.event.inputs.include_forge_packages || '1' }}
           EXTRA_PACKAGES: ${{ github.event.inputs.extra_packages || '' }}
-          BUILD_PROFILES: ${{ github.event.inputs.build_profiles || 'xoctave:current:full' }}
+          BUILD_PROFILES: ${{ github.event.inputs.build_profiles || 'xoctave:current:full,xoctave:11.3:channel' }}
           WASM_BUNDLE_REV: ${{ github.event.inputs.wasm_bundle_rev || '2' }}
         run: |
           if [[ "$BUILD_PROFILES" == *,* ]]; then

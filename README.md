@@ -6,6 +6,8 @@ Run GNU Octave in a JupyterLite notebook or console. The browser kernel uses [xe
 
 ## Build profiles
 
+Release archives include the current full build and the 11.3 channel build. The two kernels can have the same Octave version and different numerical libraries.
+
 Use `npm run build` to compile the numerical libraries from source. Use `npm run build:channel` for a prebuilt kernel. The libraries available in the channel depend on the selected release. For example, the 11.3.0 channel package provides ARPACK and FFTW but lacks UMFPACK. For that package, use `eigs(L, 1, 'sa')` to find the smallest eigenvalue of a real symmetric matrix without shift-invert factorization.
 
 `npm run build:matrix` adds the selected kernels to `dist-wasm/package/catalog.json`. Each additional kernel has its own manifest and checksums. A version request requires matching packages in the selected channel. The legacy 7.2 entry contains metadata only.
