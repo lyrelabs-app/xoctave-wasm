@@ -63,4 +63,4 @@ make test-browser
 
 ## License
 
-GNU Octave and distributions containing compiled GNU Octave WebAssembly binaries are licensed under the **GNU General Public License v3.0 or later (GPL-3.0-or-later)**. See `LICENSE` and `NOTICE` for attribution and dependency provenance.
+GNU Octave and distributions containing compiled GNU Octave WebAssembly binaries are licensed under the **GNU General Public License v3.0 or later (GPL-3.0-or-later)**. See `LICENSE` and `NOTICE` for copyright notices and dependency licences.
